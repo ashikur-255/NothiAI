@@ -6,14 +6,21 @@ import { useParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
+  Download,
   Edit3,
   Eye,
   FileText,
+  Maximize2,
+  Minimize2,
   RefreshCw,
+  RotateCw,
   ScanLine,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -36,7 +43,12 @@ export default function DocumentDetailPage() {
   const [jobs, setJobs] = useState<ProcessingJob[]>([]);
   const [pages, setPages] = useState<DocumentPage[]>([]);
   const [activePage, setActivePage] = useState(1);
-  const [zoom, setZoom] = useState(1.25);
+  const [zoom, setZoom] = useState(1.0);
+  const [fitWidth, setFitWidth] = useState(true);
+  const [rotation, setRotation] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [copiedText, setCopiedText] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [viewMode, setViewMode] = useState<"preview" | "text">("preview");
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -67,6 +79,7 @@ export default function DocumentDetailPage() {
     load();
   }, [load]);
 
+  // Render high-resolution preview PNG once per page (CSS zoom handles instant scaling smoothly)
   useEffect(() => {
     if (!doc || viewMode !== "preview" || !["pdf", "image"].includes(doc.file_type)) {
       return;
@@ -74,7 +87,7 @@ export default function DocumentDetailPage() {
     let revoked = false;
     let url: string | null = null;
     setPreviewLoading(true);
-    apiFetchBlobUrl(`/documents/${doc.id}/pages/${activePage}/image?zoom=${zoom}`)
+    apiFetchBlobUrl(`/documents/${doc.id}/pages/${activePage}/image?zoom=2.0`)
       .then((u) => {
         if (revoked) {
           URL.revokeObjectURL(u);
@@ -91,7 +104,16 @@ export default function DocumentDetailPage() {
       revoked = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [doc, activePage, zoom, viewMode]);
+  }, [doc, activePage, viewMode]);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setFullscreen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [fullscreen]);
 
   async function handleReprocess() {
     try {
@@ -102,13 +124,38 @@ export default function DocumentDetailPage() {
     }
   }
 
+  async function handleDownload() {
+    if (!doc) return;
+    setDownloading(true);
+    try {
+      const url = await apiFetchBlobUrl(`/documents/${doc.id}/file`);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = doc.original_filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Download failed");
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  function handleCopyText() {
+    const txt = currentPageObj?.text || "";
+    if (!txt) return;
+    navigator.clipboard?.writeText(txt);
+    setCopiedText(true);
+    setTimeout(() => setCopiedText(false), 1800);
+  }
+
   if (loading && !doc) {
     return (
       <div className="space-y-5">
         <div className="h-28 animate-pulse rounded-2xl bg-slate-200/70" />
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-          <div className="h-[580px] animate-pulse rounded-xl bg-slate-200/70" />
-          <div className="h-[580px] animate-pulse rounded-xl bg-slate-200/70" />
+          <div className="h-[620px] animate-pulse rounded-xl bg-slate-200/70" />
+          <div className="h-[620px] animate-pulse rounded-xl bg-slate-200/70" />
         </div>
       </div>
     );
@@ -130,6 +177,172 @@ export default function DocumentDetailPage() {
   const pageTotal = doc.page_count || pages.length || 1;
   const currentPageObj = pages.find((p) => p.page_number === activePage);
   const canVisualPreview = doc.file_type === "pdf" || doc.file_type === "image";
+
+  const renderViewerToolbar = (inModal = false) => (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 bg-slate-900 px-4 py-2.5 text-white">
+      <div className="flex items-center gap-2">
+        <div className="inline-flex rounded-lg border border-white/10 bg-white/10 p-0.5 text-xs">
+          {canVisualPreview && (
+            <button
+              onClick={() => setViewMode("preview")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all ${
+                viewMode === "preview" ? "bg-white text-slate-900 shadow-xs" : "text-slate-300 hover:text-white"
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" /> Visual
+            </button>
+          )}
+          <button
+            onClick={() => setViewMode("text")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all ${
+              viewMode === "text" ? "bg-white text-slate-900 shadow-xs" : "text-slate-300 hover:text-white"
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" /> Extracted Text
+          </button>
+        </div>
+        {inModal && <span className="hidden text-xs font-medium text-slate-300 sm:inline">{doc.original_filename}</span>}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {canVisualPreview && viewMode === "preview" && (
+          <>
+            <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/5 p-0.5">
+              <button
+                title="Zoom out"
+                className="rounded-md p-1.5 text-slate-200 hover:bg-white/15"
+                onClick={() => {
+                  setFitWidth(false);
+                  setZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))));
+                }}
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                title="Fit to viewer width"
+                onClick={() => {
+                  setFitWidth(true);
+                  setZoom(1.0);
+                }}
+                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  fitWidth ? "bg-blue-600 text-white" : "text-slate-200 hover:bg-white/15"
+                }`}
+              >
+                {fitWidth ? "Fit" : `${Math.round(zoom * 100)}%`}
+              </button>
+              <button
+                title="Zoom in"
+                className="rounded-md p-1.5 text-slate-200 hover:bg-white/15"
+                onClick={() => {
+                  setFitWidth(false);
+                  setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))));
+                }}
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <button
+              title="Rotate 90°"
+              className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-200 hover:bg-white/15"
+              onClick={() => setRotation((r) => (r + 90) % 360)}
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+            </button>
+          </>
+        )}
+
+        <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/5 p-0.5">
+          <button
+            disabled={activePage <= 1}
+            className="rounded-md p-1.5 text-slate-200 hover:bg-white/15 disabled:opacity-35"
+            onClick={() => setActivePage((p) => p - 1)}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <span className="px-2 text-[11px] font-semibold text-slate-200">
+            {activePage} / {pageTotal}
+          </span>
+          <button
+            disabled={activePage >= pageTotal}
+            className="rounded-md p-1.5 text-slate-200 hover:bg-white/15 disabled:opacity-35"
+            onClick={() => setActivePage((p) => p + 1)}
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <button
+          title="Download original file"
+          disabled={downloading}
+          onClick={handleDownload}
+          className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-200 hover:bg-white/15 disabled:opacity-50"
+        >
+          <Download className="h-3.5 w-3.5" />
+        </button>
+
+        {canVisualPreview && viewMode === "preview" && (
+          <button
+            title={inModal ? "Exit fullscreen" : "Fullscreen viewer"}
+            onClick={() => setFullscreen(!inModal)}
+            className="rounded-lg border border-white/10 bg-white/5 p-1.5 text-slate-200 hover:bg-white/15"
+          >
+            {inModal ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+        )}
+
+        {inModal && (
+          <button
+            title="Close"
+            onClick={() => setFullscreen(false)}
+            className="rounded-lg bg-white/10 p-1.5 text-white hover:bg-red-500/80"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderVisualCanvas = (heightClass: string) => (
+    <div
+      className={`flex-1 overflow-auto p-6 ${heightClass}`}
+      style={{
+        backgroundColor: "#0f172a",
+        backgroundImage: "radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px)",
+        backgroundSize: "18px 18px",
+      }}
+    >
+      {previewLoading ? (
+        <div className="flex h-full min-h-[460px] flex-col items-center justify-center gap-3 text-xs text-slate-300">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-blue-400 border-t-transparent" />
+          Rendering high-DPI page {activePage}...
+        </div>
+      ) : previewUrl ? (
+        <div className="flex min-h-full items-start justify-center">
+          <div
+            className="overflow-hidden rounded-lg bg-white shadow-[0_24px_60px_-15px_rgba(0,0,0,0.65)] ring-1 ring-white/15 transition-all duration-200"
+            style={{
+              width: fitWidth ? "100%" : `${Math.round(zoom * 100)}%`,
+              maxWidth: fitWidth ? "760px" : "none",
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={previewUrl}
+              alt={`Page ${activePage}`}
+              className="block h-auto w-full select-none transition-transform duration-200"
+              style={{ transform: rotation ? `rotate(${rotation}deg)` : undefined }}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="flex h-full min-h-[420px] items-center justify-center text-xs text-slate-400">
+          Visual preview unavailable for this file.
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-6 pb-6">
@@ -153,14 +366,25 @@ export default function DocumentDetailPage() {
         title={doc.original_filename}
         description={`${doc.file_type.toUpperCase()} · ${formatBytes(doc.file_size)} · ${pageTotal} page(s) · Processed in ${formatDuration(doc.processing_time_ms)}`}
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleReprocess}
-            className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Reprocess
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={downloading}
+              onClick={handleDownload}
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            >
+              <Download className="h-3.5 w-3.5" /> Download
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleReprocess}
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Reprocess
+            </Button>
+          </>
         }
       />
 
@@ -171,123 +395,78 @@ export default function DocumentDetailPage() {
       )}
 
       {/* Split-screen workspace */}
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        {/* LEFT PANEL */}
-        <Card className="flex flex-col overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-900 px-4 py-2.5 text-white">
-            <div className="inline-flex rounded-lg bg-white/10 p-0.5 text-xs">
-              {canVisualPreview && (
-                <button
-                  onClick={() => setViewMode("preview")}
-                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
-                    viewMode === "preview" ? "bg-white text-slate-900" : "text-slate-300 hover:text-white"
-                  }`}
-                >
-                  <Eye className="h-3.5 w-3.5" /> Visual
-                </button>
-              )}
-              <button
-                onClick={() => setViewMode("text")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
-                  viewMode === "text" ? "bg-white text-slate-900" : "text-slate-300 hover:text-white"
-                }`}
-              >
-                <FileText className="h-3.5 w-3.5" /> Extracted Text
-              </button>
-            </div>
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
+        {/* LEFT PANEL: Studio-grade Visual Viewer (7 cols on xl for generous readable preview) */}
+        <Card className="flex flex-col overflow-hidden border-slate-300/80 shadow-md xl:col-span-7">
+          {renderViewerToolbar(false)}
 
-            <div className="flex items-center gap-3">
-              {canVisualPreview && viewMode === "preview" && (
-                <div className="flex items-center gap-1">
-                  <button
-                    className="rounded-md bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
-                    onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
-                  >
-                    <ZoomOut className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="w-11 text-center text-xs font-medium text-slate-200">{Math.round(zoom * 100)}%</span>
-                  <button
-                    className="rounded-md bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
-                    onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
-                  >
-                    <ZoomIn className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-
-              <div className="flex items-center gap-1">
-                <button
-                  disabled={activePage <= 1}
-                  className="rounded-md bg-white/10 p-1.5 text-slate-200 hover:bg-white/20 disabled:opacity-40"
-                  onClick={() => setActivePage((p) => p - 1)}
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <span className="px-1.5 text-xs font-medium text-slate-200">
-                  {activePage} / {pageTotal}
-                </span>
-                <button
-                  disabled={activePage >= pageTotal}
-                  className="rounded-md bg-white/10 p-1.5 text-slate-200 hover:bg-white/20 disabled:opacity-40"
-                  onClick={() => setActivePage((p) => p + 1)}
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex-1 overflow-auto bg-slate-100/90 p-5" style={{ minHeight: 560, maxHeight: 760 }}>
-            {viewMode === "preview" && canVisualPreview ? (
-              previewLoading ? (
-                <div className="flex h-full items-center justify-center text-xs text-slate-500">
-                  Rendering page {activePage}...
-                </div>
-              ) : previewUrl ? (
-                <div className="flex justify-center">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={previewUrl}
-                    alt={`Page ${activePage}`}
-                    className="rounded-lg border border-slate-200 bg-white shadow-md"
-                  />
-                </div>
-              ) : (
-                <div className="flex h-full items-center justify-center text-xs text-slate-500">Preview unavailable</div>
-              )
-            ) : (
-              <div className="space-y-3">
-                {currentPageObj && (
-                  <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500">
+          {viewMode === "preview" && canVisualPreview ? (
+            renderVisualCanvas("min-h-[600px] max-h-[820px]")
+          ) : (
+            <div className="flex-1 overflow-auto bg-slate-50 p-5" style={{ minHeight: 600, maxHeight: 820 }}>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-600 shadow-2xs">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>
+                    Method: <strong className="uppercase text-slate-900">{currentPageObj?.extraction_method || "—"}</strong>
+                  </span>
+                  {currentPageObj?.label && (
                     <span>
-                      Method: <strong className="uppercase text-slate-800">{currentPageObj.extraction_method}</strong>
+                      Sheet: <strong className="text-slate-900">{currentPageObj.label}</strong>
                     </span>
-                    {currentPageObj.label && (
-                      <span>
-                        Sheet: <strong className="text-slate-800">{currentPageObj.label}</strong>
-                      </span>
-                    )}
-                    {currentPageObj.ocr_confidence != null && (
+                  )}
+                  {currentPageObj?.ocr_confidence != null && (
+                    <span>
+                      OCR Confidence:{" "}
+                      <strong className="text-emerald-700">{(currentPageObj.ocr_confidence * 100).toFixed(1)}%</strong>
+                    </span>
+                  )}
+                  <span>
+                    Chars: <strong className="text-slate-900">{currentPageObj?.text_length ?? 0}</strong>
+                  </span>
+                </div>
+                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={handleCopyText}>
+                  {copiedText ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                  {copiedText ? "Copied" : "Copy Text"}
+                </Button>
+              </div>
+              <pre className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-5 font-mono text-xs leading-relaxed text-slate-800 shadow-2xs">
+                {currentPageObj?.text || "(No text extracted on this page)"}
+              </pre>
+            </div>
+          )}
+
+          {/* Bottom Telemetry Status Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2 text-[11px] text-slate-500">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                Page <strong className="text-slate-800">{activePage}</strong> of <strong className="text-slate-800">{pageTotal}</strong>
+              </span>
+              {currentPageObj && (
+                <>
+                  <span>·</span>
+                  <span className="uppercase">
+                    Engine: <strong className="text-slate-700">{currentPageObj.extraction_method}</strong>
+                  </span>
+                  {currentPageObj.ocr_confidence != null && (
+                    <>
+                      <span>·</span>
                       <span>
                         OCR Confidence:{" "}
                         <strong className="text-emerald-700">{(currentPageObj.ocr_confidence * 100).toFixed(1)}%</strong>
                       </span>
-                    )}
-                    <span>
-                      Chars: <strong className="text-slate-800">{currentPageObj.text_length}</strong>
-                    </span>
-                  </div>
-                )}
-                <pre className="whitespace-pre-wrap rounded-xl border border-slate-200 bg-white p-4 font-mono text-xs leading-relaxed text-slate-800 shadow-2xs">
-                  {currentPageObj?.text || "(No text extracted on this page)"}
-                </pre>
-              </div>
-            )}
+                    </>
+                  )}
+                  <span>·</span>
+                  <span>{currentPageObj.text_length.toLocaleString()} chars</span>
+                </>
+              )}
+            </div>
+            <span className="font-mono text-[10px] text-slate-400">SHA256: {doc.sha256.slice(0, 12)}…</span>
           </div>
         </Card>
 
-        {/* RIGHT PANEL */}
-        <div className="space-y-5">
+        {/* RIGHT PANEL: Extracted Invoice Intelligence (5 cols on xl) */}
+        <div className="space-y-5 xl:col-span-5">
           {invoices.length === 0 ? (
             <Card>
               <CardHeader>
@@ -299,10 +478,10 @@ export default function DocumentDetailPage() {
             </Card>
           ) : (
             invoices.map((inv) => (
-              <Card key={inv.id} className="overflow-hidden">
-                <div className="h-1 w-full bg-gradient-to-r from-blue-600 to-emerald-500" />
+              <Card key={inv.id} className="overflow-hidden shadow-sm">
+                <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-emerald-500" />
                 <CardHeader className="flex flex-row items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                       Invoice {inv.invoice_number || `#${inv.id}`}
                       <StatusBadge status={inv.validation_status} />
@@ -311,26 +490,25 @@ export default function DocumentDetailPage() {
                     <CardDescription className="mt-1">
                       Engine: <span className="capitalize">{inv.extraction_provider || "—"}</span> ({inv.extraction_model || "—"}) ·
                       Confidence:{" "}
-                      <strong>{inv.overall_confidence != null ? `${(inv.overall_confidence * 100).toFixed(1)}%` : "—"}</strong> ·{" "}
-                      {inv.source_reference || (inv.source_page_start ? `Page ${inv.source_page_start}` : "—")}
+                      <strong>{inv.overall_confidence != null ? `${(inv.overall_confidence * 100).toFixed(1)}%` : "—"}</strong>
                     </CardDescription>
                   </div>
                   <Link href={`/invoices/${inv.id}`}>
-                    <Button size="sm" className="bg-gradient-to-r from-blue-600 to-indigo-600 shadow-xs">
+                    <Button size="sm" className="shrink-0 bg-gradient-to-r from-blue-600 to-indigo-600 shadow-xs">
                       <Edit3 className="h-3.5 w-3.5" /> Review &amp; Edit
                     </Button>
                   </Link>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+                  <div className="grid grid-cols-2 gap-2.5 text-sm">
                     {[
                       { k: "invoice_number", label: "Invoice Number", v: inv.invoice_number },
                       { k: "invoice_date", label: "Invoice Date", v: inv.invoice_date },
                       { k: "supplier_name", label: "Supplier", v: inv.supplier_name },
-                      { k: "customer_name", label: "Customer", v: inv.customer_name },
+                      { k: "customer_name", label: "Buyer / Customer", v: inv.customer_name },
                       { k: "subtotal", label: "Subtotal", v: formatMoney(inv.subtotal, inv.currency) },
                       { k: "tax", label: "VAT / Tax", v: formatMoney(inv.tax, inv.currency) },
-                      { k: "total", label: "Grand Total", v: formatMoney(inv.total, inv.currency) },
+                      { k: "total", label: "Grand Total", v: formatMoney(inv.total, inv.currency), highlight: true },
                       { k: "currency", label: "Currency", v: inv.currency },
                     ].map((f) => {
                       const conf = inv.field_confidence?.[f.k];
@@ -340,7 +518,11 @@ export default function DocumentDetailPage() {
                         <div
                           key={f.k}
                           className={`rounded-xl border p-3 transition-colors ${
-                            uncertain ? "border-amber-300 bg-amber-50/50" : "border-slate-200/70 bg-slate-50/60"
+                            uncertain
+                              ? "border-amber-300 bg-amber-50/50"
+                              : f.highlight
+                                ? "border-blue-200 bg-blue-50/40"
+                                : "border-slate-200/70 bg-slate-50/60"
                           }`}
                         >
                           <div className="flex items-center justify-between text-[11px] text-slate-500">
@@ -354,7 +536,12 @@ export default function DocumentDetailPage() {
                               </button>
                             )}
                           </div>
-                          <div className="mt-1 truncate font-semibold text-slate-900">{f.v || "—"}</div>
+                          <div
+                            className={`mt-1 truncate font-semibold ${f.highlight ? "text-base text-blue-950" : "text-slate-900"}`}
+                            title={f.v || undefined}
+                          >
+                            {f.v || "—"}
+                          </div>
                           {conf != null && (
                             <div className="mt-1.5 flex items-center gap-1.5">
                               <div className="h-1 flex-1 overflow-hidden rounded-full bg-slate-200">
@@ -378,21 +565,19 @@ export default function DocumentDetailPage() {
                         <table className="w-full text-left text-xs">
                           <thead className="bg-slate-50 text-slate-500">
                             <tr>
-                              <th className="px-3 py-2">#</th>
-                              <th className="px-3 py-2">Description</th>
-                              <th className="px-3 py-2 text-right">Qty</th>
-                              <th className="px-3 py-2 text-right">Unit Price</th>
-                              <th className="px-3 py-2 text-right">Line Total</th>
+                              <th className="px-2.5 py-2">#</th>
+                              <th className="px-2.5 py-2">Description</th>
+                              <th className="px-2.5 py-2 text-right">Qty</th>
+                              <th className="px-2.5 py-2 text-right">Total</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
                             {inv.line_items.map((li) => (
                               <tr key={li.id || li.line_number}>
-                                <td className="px-3 py-2 text-slate-500">{li.line_number}</td>
-                                <td className="px-3 py-2 font-medium text-slate-800">{li.description || "—"}</td>
-                                <td className="px-3 py-2 text-right">{li.quantity ?? "—"}</td>
-                                <td className="px-3 py-2 text-right">{formatMoney(li.unit_price, inv.currency)}</td>
-                                <td className="px-3 py-2 text-right font-semibold text-slate-900">
+                                <td className="px-2.5 py-2 text-slate-500">{li.line_number}</td>
+                                <td className="px-2.5 py-2 font-medium text-slate-800">{li.description || "—"}</td>
+                                <td className="px-2.5 py-2 text-right">{li.quantity ?? "—"}</td>
+                                <td className="px-2.5 py-2 text-right font-semibold text-slate-900">
                                   {formatMoney(li.line_total, inv.currency)}
                                 </td>
                               </tr>
@@ -458,6 +643,14 @@ export default function DocumentDetailPage() {
           </Card>
         </div>
       </div>
+
+      {/* Fullscreen Lightbox Viewer */}
+      {fullscreen && canVisualPreview && (
+        <div className="fixed inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-sm">
+          {renderViewerToolbar(true)}
+          {renderVisualCanvas("flex-1")}
+        </div>
+      )}
     </div>
   );
 }

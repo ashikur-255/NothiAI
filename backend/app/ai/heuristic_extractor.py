@@ -19,7 +19,9 @@ LABEL_CONF = 0.85
 WEAK_CONF = 0.5
 
 _AMOUNT = r"\(?-?\s*(?:[A-Z]{3}\s*)?[$€£¥₹৳]?\s*-?\d[\d,]*(?:\.\d+)?\)?(?:\s*[A-Z]{3})?"
-_AMOUNT_RE = re.compile(r"\(?-?\s*[$€£¥₹৳]?\s*(?:\d{1,3}(?:,\d{3})+(?:\.\d{1,4})?|\d+(?:[.,]\d{1,4})?)\)?")
+_AMOUNT_RE = re.compile(
+    r"\(?-?\s*[$€£¥₹৳]?\s*(?:\d{1,3}(?:[,.]\d{3})+(?:[.,]\d{1,4})?|\d+(?:[.,]\d{1,4})?)\)?"
+)
 
 _DATE_PATTERNS = [
     r"\d{4}-\d{1,2}-\d{1,2}",
@@ -48,11 +50,14 @@ _LABELS: dict[str, list[str]] = {
 }
 _TOTAL_PRIORITY = ["grand\\s+total", "total\\s+due", "amount\\s+due", "invoice\\s+total", "total\\s+amount", "total\\s+incl", "balance\\s+due", "total"]
 _EXCLUDE = {
-    "tax": re.compile(r"sub[\s\-]?total|tax\s*(?:id|no|number|reg|registration|invoice)|excl|before\s+tax|incl|total\s+(?:due|amount)|grand", re.I),
+    "tax": re.compile(
+        r"sub[\s\-]?total|(?:tax|vat|gst)\s*(?:bin|id|no|number|reg|registration|invoice|act)|excl|before\s+tax|incl|total\s+(?:due|amount)|grand",
+        re.I,
+    ),
     "total": re.compile(r"sub[\s\-]?total|total\s+tax|total\s+excl|tax\s+total|qty|quantity|items?\s+total", re.I),
     "subtotal": re.compile(r"^$"),
     "discount": re.compile(r"^$"),
-    "other_charges": re.compile(r"^$"),
+    "other_charges": re.compile(r"delivery\s*(?:address|date|note|to|location|challan|time|status)", re.I),
 }
 
 _SUPPLIER_LABEL = re.compile(r"^\s*(?:from|supplier|vendor|seller|issued\s+by|sold\s+by|company)\s*[:\-]\s*(.*)$", re.I)
