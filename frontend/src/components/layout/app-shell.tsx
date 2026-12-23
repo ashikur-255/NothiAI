@@ -97,7 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Sidebar */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200/90 bg-white shadow-sm transition-transform lg:static lg:translate-x-0",
+          "fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-slate-200/80 bg-white shadow-sm transition-transform lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0",
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
@@ -135,7 +135,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     className={cn(
                       "group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all",
                       active
-                        ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-sm"
+                        ? "bg-gradient-to-r from-[#0B2245] to-[#0D9488] text-white shadow-sm"
                         : "text-slate-600 hover:bg-slate-100/90 hover:text-slate-900"
                     )}
                   >
@@ -211,7 +211,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
             {perms.uploadDocuments && (
               <Link href="/upload">
-                <Button size="sm" className="bg-gradient-to-r from-blue-600 to-indigo-600 shadow-sm hover:from-blue-500 hover:to-indigo-500">
+                <Button size="sm" className="bg-gradient-to-r from-[#0B2245] to-[#0D9488] text-white shadow-sm hover:opacity-95">
                   <UploadCloud className="h-3.5 w-3.5" />
                   Upload
                 </Button>

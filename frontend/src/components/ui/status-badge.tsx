@@ -31,5 +31,9 @@ const MAP: Record<string, { label: string; variant: "success" | "warning" | "des
 export function StatusBadge({ status }: { status: string | null | undefined }) {
   const key = (status || "unknown").toLowerCase();
   const cfg = MAP[key] || { label: status || "Unknown", variant: "secondary" as const };
-  return <Badge variant={cfg.variant}>{cfg.label}</Badge>;
+  return (
+    <Badge variant={cfg.variant} className="shrink-0 whitespace-nowrap">
+      {cfg.label}
+    </Badge>
+  );
 }
