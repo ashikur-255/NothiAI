@@ -4,12 +4,14 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
+from urllib.parse import quote_plus
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = BACKEND_DIR.parent
+_DEFAULT_SQLITE_URL = f"sqlite:///{(BACKEND_DIR / 'dev.db').as_posix()}"
 
 
 class Settings(BaseSettings):
@@ -41,7 +43,12 @@ class Settings(BaseSettings):
 
     # --- Database ---
     # SQLite is supported for local development/tests; PostgreSQL (+ optional pgvector) for production.
-    DATABASE_URL: str = f"sqlite:///{(BACKEND_DIR / 'dev.db').as_posix()}"
+    DATABASE_URL: str = _DEFAULT_SQLITE_URL
+    POSTGRES_HOST: str | None = None
+    POSTGRES_PORT: int = 5432
+    POSTGRES_USER: str | None = None
+    POSTGRES_PASSWORD: str | None = None
+    POSTGRES_DB: str | None = None
     DB_ECHO: bool = False
     AUTO_CREATE_TABLES: bool = True
     USE_PGVECTOR: Literal["auto", "true", "false"] = "auto"
@@ -122,6 +129,21 @@ class Settings(BaseSettings):
                 return json.loads(s)
             return [o.strip() for o in s.split(",") if o.strip()]
         return v
+
+    @model_validator(mode="after")
+    def _assemble_postgres_url(self) -> "Settings":
+        """Build URL-encoded PostgreSQL DSN from discrete POSTGRES_* vars when DATABASE_URL is unset."""
+        if (
+            self.DATABASE_URL == _DEFAULT_SQLITE_URL
+            and self.POSTGRES_HOST
+            and self.POSTGRES_USER
+            and self.POSTGRES_DB
+        ):
+            user = quote_plus(self.POSTGRES_USER)
+            pwd = quote_plus(self.POSTGRES_PASSWORD or "")
+            db = quote_plus(self.POSTGRES_DB)
+            self.DATABASE_URL = f"postgresql+psycopg://{user}:{pwd}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{db}"
+        return self
 
     @property
     def is_sqlite(self) -> bool:

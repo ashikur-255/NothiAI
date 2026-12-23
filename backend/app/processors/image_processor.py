@@ -67,22 +67,33 @@ def preprocess_image(image: Image.Image, *, deskew: bool = True) -> tuple[Image.
 
 
 def _score(result: OCRResult) -> float:
-    return (result.confidence or 0.0) * min(len(result.text.strip()), 2000)
+    conf = max(result.confidence or 0.0, 0.0)
+    return (conf ** 3) * min(len(result.text.strip()), 600)
 
 
 def ocr_with_orientation(engine: OCREngine, image: Image.Image) -> tuple[OCRResult, int]:
     """OCR an image, correcting 90/180/270 degree rotations when the text appears rotated."""
     rotation = engine.detect_rotation(image)
     if rotation:
-        image = image.rotate(-rotation, expand=True, fillcolor=255)
-        return engine.recognize(image), rotation
+        rotated_img = image.rotate(-rotation, expand=True, fillcolor=255)
+        res = engine.recognize(rotated_img)
+        if len(res.text.strip()) >= 15 and (res.confidence or 0.0) >= 0.55:
+            return res, rotation
     result = engine.recognize(image)
-    if rotation is None and ((result.confidence or 0) < 0.80 or len(result.text.strip()) < 40):
+    if (result.confidence or 0.0) < 0.80 or len(result.text.strip()) < 40:
         best, best_rot = result, 0
         for rot in (90, 270, 180):
             candidate = engine.recognize(image.rotate(-rot, expand=True, fillcolor=255))
             if _score(candidate) > _score(best) * 1.15:
                 best, best_rot = candidate, rot
+        if ((best.confidence or 0.0) < 0.60 or len(best.text.strip()) < 20) and engine.name == "tesseract":
+            from app.processors.ocr_processor import RapidOCREngine
+
+            if RapidOCREngine.available():
+                fallback_img = image.rotate(-best_rot, expand=True, fillcolor=255) if best_rot else image
+                fb_res = RapidOCREngine().recognize(fallback_img)
+                if _score(fb_res) > _score(best):
+                    return fb_res, best_rot
         return best, best_rot
     return result, 0
 

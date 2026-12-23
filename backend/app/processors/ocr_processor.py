@@ -90,9 +90,9 @@ class TesseractEngine(OCREngine):
             return shutil.which(settings.TESSERACT_CMD) is not None or __import__("os").path.exists(settings.TESSERACT_CMD)
         return shutil.which("tesseract") is not None
 
-    def recognize(self, image: Image.Image) -> OCRResult:
+    def _run_tesseract(self, image: Image.Image, *, psm: int) -> OCRResult:
         data = self._pt.image_to_data(
-            image, lang=settings.OCR_LANGUAGE, config="--psm 3", output_type=self._pt.Output.DICT
+            image, lang=settings.OCR_LANGUAGE, config=f"--psm {psm}", output_type=self._pt.Output.DICT
         )
         lines: dict[tuple, list[tuple[str, float, tuple]]] = {}
         for i, word in enumerate(data["text"]):
@@ -115,6 +115,42 @@ class TesseractEngine(OCREngine):
             ocr_lines.append(OCRLine(text=text, confidence=conf, box=(x0, y0, x1, y1)))
         confidence = (sum(ln.confidence for ln in ocr_lines) / len(ocr_lines)) if ocr_lines else None
         return OCRResult(text=_group_lines(ocr_lines), confidence=confidence, engine=self.name, lines=ocr_lines)
+
+    @staticmethod
+    def _binarize_for_noisy_scan(image: Image.Image) -> Image.Image:
+        """Background-aware dark-ink threshold for low-contrast noisy scans (prevents Otsu speckle)."""
+        from PIL import ImageFilter
+
+        gray = image.convert("L").filter(ImageFilter.MedianFilter(size=3))
+        arr = np.asarray(gray, dtype=np.float32)
+        # Paper background is the upper quantile (documents are predominantly light paper)
+        bg = float(np.percentile(arr, 75))
+        upper = arr[arr >= np.percentile(arr, 40)]
+        mad = float(np.median(np.abs(upper - bg))) if upper.size else 10.0
+        sigma = max(mad * 1.4826, 6.0)
+        # Keep only pixels substantially darker than paper background (true ink)
+        thresh = max(40.0, bg - max(38.0, 4.0 * sigma))
+        binary = np.where(arr < thresh, 0, 255).astype(np.uint8)
+        return Image.fromarray(binary)
+
+    @staticmethod
+    def _ocr_score(res: OCRResult) -> float:
+        conf = max(res.confidence or 0.0, 0.0)
+        return (conf ** 3) * min(len(res.text.strip()), 600)
+
+    def recognize(self, image: Image.Image) -> OCRResult:
+        best = self._run_tesseract(image, psm=3)
+        if len(best.text.strip()) >= 25 and (best.confidence or 0.0) >= 0.65:
+            return best
+        # Low-contrast or noisy scans often need paper-aware binarization + PSM 6
+        binarized = self._binarize_for_noisy_scan(image)
+        for cand in (
+            self._run_tesseract(binarized, psm=6),
+            self._run_tesseract(image, psm=6),
+        ):
+            if self._ocr_score(cand) > self._ocr_score(best):
+                best = cand
+        return best
 
     def detect_rotation(self, image: Image.Image) -> int | None:
         try:

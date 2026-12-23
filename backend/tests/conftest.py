@@ -37,7 +37,10 @@ def _load_font(size: int = 24):
             return ImageFont.truetype(name, size)
         except Exception:
             continue
-    return ImageFont.load_default()
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
 
 
 def make_invoice_image(lines: list[str], *, fmt: str = "PNG", rotate: int = 0) -> bytes:
