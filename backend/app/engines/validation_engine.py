@@ -60,6 +60,12 @@ class DuplicateRef:
     invoice_id: int
     document_id: int
     document_name: str | None = None
+    file_type: str | None = None
+    source_type: str = "document"
+    match_kind: str = "duplicate_source_document"  # same_document | duplicate_source_document | cross_verification_pair
+    total: Decimal | None = None
+    currency: str | None = None
+    created_at: object | None = None
 
 
 @dataclass
@@ -296,13 +302,30 @@ class FinancialValidationEngine:
         return out
 
     def _duplicates(self, inv: InvoiceData, duplicates: list[DuplicateRef]) -> list[Issue]:
-        if not duplicates:
+        # Only raise duplicate warnings for actual duplicates (not legitimate cross-verification ledger pairs)
+        actual = [d for d in duplicates if d.match_kind != "cross_verification_pair"]
+        if not actual:
             return []
-        refs = ", ".join(f"#{d.invoice_id}" + (f" ({d.document_name})" if d.document_name else "") for d in duplicates[:5])
+        same_doc = [d for d in actual if d.match_kind == "same_document"]
+        other_docs = [d for d in actual if d.match_kind != "same_document"]
+        parts = []
+        if same_doc:
+            refs = ", ".join(f"#{d.invoice_id}" for d in same_doc[:5])
+            parts.append(f"repeated record in same document ({refs})")
+        if other_docs:
+            refs = ", ".join(
+                f"#{d.invoice_id}" + (f" ({d.document_name})" if d.document_name else "") for d in other_docs[:5]
+            )
+            parts.append(f"duplicate source document: {refs}")
         return [
-            Issue("DUPLICATE_INVOICE", "duplicate", "warning",
-                  f"Invoice {inv.invoice_number} from this supplier already exists: {refs}",
-                  field_name="invoice_number", actual_value=inv.invoice_number)
+            Issue(
+                "DUPLICATE_INVOICE",
+                "duplicate",
+                "warning",
+                f"Invoice {inv.invoice_number} from this supplier matches existing record — {'; '.join(parts)}",
+                field_name="invoice_number",
+                actual_value=inv.invoice_number,
+            )
         ]
 
     def _confidence(self, inv: InvoiceData) -> list[Issue]:

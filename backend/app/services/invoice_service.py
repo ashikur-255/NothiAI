@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.exceptions import NotFoundError, PermissionDeniedError
 from app.core.security import APPROVE_ROLES
 from app.database.types import utcnow
+from app.models.base import DocumentStatus
 from app.models.document import Document
 from app.models.invoice import Invoice, InvoiceCorrection
 from app.models.line_item import InvoiceLineItem
@@ -229,19 +230,36 @@ def update_invoice(
         for li in new_items:
             inv.line_items.append(li)
 
-    # Clear uncertain flags for manually corrected fields
-    if inv.uncertain_fields and changed_fields:
-        inv.uncertain_fields = [f for f in inv.uncertain_fields if f not in changed_fields]
+    # Clear uncertain flags for manually corrected fields (including line_items when any line was edited)
+    if inv.uncertain_fields:
+        cleared = set(changed_fields.keys())
+        if any(k.startswith("line_") for k in changed_fields):
+            cleared.add("line_items")
+        if payload.review_status == "approved":
+            # Finance Manager / Admin sign-off explicitly reviews uncertain OCR flags (math/duplicate checks still run!)
+            inv.uncertain_fields = []
+        elif cleared:
+            inv.uncertain_fields = [f for f in inv.uncertain_fields if f not in cleared]
 
     inv.reviewed_by_id = user.id
     inv.reviewed_at = utcnow()
     db.flush()
 
-    # Re-run financial validation with updated values
+    # Re-run financial validation with updated values (preserves legitimate duplicate warnings & manual override checks)
     db.refresh(inv)
     validate_invoice(db, inv)
     if payload.review_status is not None:
         inv.review_status = payload.review_status
+
+    # Sync parent document status so All Documents & Document Details stay aligned with corrected state
+    doc = db.get(Document, inv.document_id)
+    if doc is not None and doc.status in (DocumentStatus.COMPLETED.value, DocumentStatus.NEEDS_REVIEW.value):
+        doc_invoices = list(db.scalars(select(Invoice).where(Invoice.document_id == doc.id)).all())
+        needs_rev = any(
+            i.validation_status in ("errors", "warnings") or i.review_status == "needs_review"
+            for i in doc_invoices
+        )
+        doc.status = DocumentStatus.NEEDS_REVIEW.value if needs_rev else DocumentStatus.COMPLETED.value
 
     record_audit(
         db,

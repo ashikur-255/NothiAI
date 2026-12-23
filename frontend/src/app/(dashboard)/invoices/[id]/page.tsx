@@ -3,46 +3,54 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, History, Plus, Save, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Eye,
+  FileDown,
+  FileText,
+  GitCompare,
+  History,
+  Trash2,
+} from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { apiFetchBlobUrl } from "@/lib/api";
 import { getPermissions } from "@/lib/permissions";
 import { invoicesApi } from "@/services/api";
-import type { InvoiceDetail, LineItem } from "@/types";
+import type { InvoiceDetail } from "@/types";
+import { InvoiceEditor } from "@/components/invoices/invoice-editor";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
 import { PageHero } from "@/components/ui/page-hero";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { formatDateTime } from "@/utils/format";
+import { formatDateTime, formatMoney } from "@/utils/format";
+
+const MATCH_KIND_META: Record<string, { label: string; style: string }> = {
+  duplicate_source_document: {
+    label: "Duplicate Source Document",
+    style: "border-amber-200 bg-amber-50 text-amber-800",
+  },
+  same_document: {
+    label: "Repeated Record (Same Doc)",
+    style: "border-orange-200 bg-orange-50 text-orange-800",
+  },
+  cross_verification_pair: {
+    label: "Cross-Verification Pair",
+    style: "border-blue-200 bg-blue-50 text-blue-700",
+  },
+};
 
 export default function InvoiceDetailPage() {
   const { user } = useAuth();
   const perms = getPermissions(user?.role);
-  const canEdit = perms.editInvoices;
-  const canApprove = perms.approveInvoices;
   const router = useRouter();
   const params = useParams();
   const invoiceId = Number(params.id);
 
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
-  const [form, setForm] = useState({
-    invoice_number: "",
-    invoice_date: "",
-    supplier_name: "",
-    customer_name: "",
-    subtotal: "",
-    tax: "",
-    discount: "",
-    other_charges: "",
-    total: "",
-    currency: "",
-    review_status: "pending",
-    reason: "",
-  });
-  const [lineItems, setLineItems] = useState<LineItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -51,21 +59,6 @@ export default function InvoiceDetailPage() {
     try {
       const inv = await invoicesApi.get(invoiceId);
       setInvoice(inv);
-      setForm({
-        invoice_number: inv.invoice_number ?? "",
-        invoice_date: inv.invoice_date ?? "",
-        supplier_name: inv.supplier_name ?? "",
-        customer_name: inv.customer_name ?? "",
-        subtotal: inv.subtotal ?? "",
-        tax: inv.tax ?? "",
-        discount: inv.discount ?? "",
-        other_charges: inv.other_charges ?? "",
-        total: inv.total ?? "",
-        currency: inv.currency ?? "",
-        review_status: inv.review_status,
-        reason: "",
-      });
-      setLineItems(inv.line_items.map((li) => ({ ...li })));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load invoice");
     } finally {
@@ -77,56 +70,34 @@ export default function InvoiceDetailPage() {
     load();
   }, [load]);
 
-  async function handleSave(overrideReviewStatus?: string) {
-    setSaving(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const updated = await invoicesApi.update(invoiceId, {
-        invoice_number: form.invoice_number || null,
-        invoice_date: form.invoice_date || null,
-        supplier_name: form.supplier_name || null,
-        customer_name: form.customer_name || null,
-        subtotal: form.subtotal || null,
-        tax: form.tax || null,
-        discount: form.discount || null,
-        other_charges: form.other_charges || null,
-        total: form.total || null,
-        currency: form.currency || null,
-        review_status: overrideReviewStatus || form.review_status,
-        line_items: lineItems.map((li, i) => ({
-          id: li.id,
-          line_number: i + 1,
-          description: li.description || null,
-          quantity: li.quantity || null,
-          unit_price: li.unit_price || null,
-          tax: li.tax || null,
-          line_total: li.line_total || null,
-        })),
-        reason: form.reason || undefined,
-      });
-      setInvoice(updated);
-      setForm((prev) => ({ ...prev, review_status: updated.review_status, reason: "" }));
-      setLineItems(updated.line_items.map((li) => ({ ...li })));
-      setNotice("Corrections saved and financial validation re-executed.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save corrections");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function handleDelete() {
     if (!invoice) return;
     if (!confirm(`Permanently delete invoice ${invoice.invoice_number || `#${invoice.id}`}?`)) return;
-    setSaving(true);
+    setDeleting(true);
     setError(null);
     try {
       await invoicesApi.delete(invoice.id);
       router.replace("/invoices");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to delete invoice");
-      setSaving(false);
+      setDeleting(false);
+    }
+  }
+
+  async function handleExport(format: "json" | "csv") {
+    if (!invoice) return;
+    setExporting(true);
+    try {
+      const url = await apiFetchBlobUrl(`/invoices/${invoice.id}/export?format=${format}`);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(invoice.invoice_number || `invoice_${invoice.id}`).replace(/[^a-zA-Z0-9._-]/g, "_")}_corrected.${format}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Export failed");
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -150,8 +121,6 @@ export default function InvoiceDetailPage() {
     );
   }
 
-  const orig = (invoice.original_values || {}) as Record<string, string | null | undefined>;
-
   return (
     <div className="space-y-6 pb-6">
       <PageHero
@@ -165,6 +134,11 @@ export default function InvoiceDetailPage() {
             </Link>
             <StatusBadge status={invoice.validation_status} />
             <StatusBadge status={invoice.review_status} />
+            {invoice.corrections.length > 0 && (
+              <span className="inline-flex items-center rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-200">
+                {invoice.corrections.length} Correction{invoice.corrections.length === 1 ? "" : "s"} Saved
+              </span>
+            )}
           </>
         }
         title={`Invoice ${invoice.invoice_number || `#${invoice.id}`}`}
@@ -179,242 +153,112 @@ export default function InvoiceDetailPage() {
                 variant="outline"
                 className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
               >
-                <FileText className="h-3.5 w-3.5" /> View Document
+                <FileText className="h-3.5 w-3.5" /> Split-Screen Source
               </Button>
             </Link>
-            {canEdit ? (
-              <>
-                {canApprove && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => handleSave("approved")}
-                    disabled={saving}
-                    className="bg-emerald-500 text-white hover:bg-emerald-400"
-                  >
-                    <CheckCircle2 className="h-4 w-4" /> Save &amp; Approve
-                  </Button>
-                )}
-                <Button
-                  size="sm"
-                  onClick={() => handleSave()}
-                  disabled={saving}
-                  className="bg-blue-600 text-white hover:bg-blue-500"
-                >
-                  <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save Corrections"}
-                </Button>
-                {perms.deleteInvoices && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={handleDelete}
-                    disabled={saving}
-                    className="border-red-400/40 bg-red-500/20 text-red-100 hover:bg-red-500/35 hover:text-white"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" /> Delete
-                  </Button>
-                )}
-              </>
-            ) : (
-              <span className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs text-slate-200">
-                Read-only (Viewer)
-              </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={exporting}
+              onClick={() => handleExport("json")}
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            >
+              <FileDown className="h-3.5 w-3.5" /> Export JSON
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={exporting}
+              onClick={() => handleExport("csv")}
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            >
+              <FileDown className="h-3.5 w-3.5" /> Export CSV
+            </Button>
+            {perms.deleteInvoices && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleDelete}
+                disabled={deleting}
+                className="border-red-400/40 bg-red-500/20 text-red-100 hover:bg-red-500/35 hover:text-white"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </Button>
             )}
           </>
         }
       />
 
-      {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-          {notice}
-        </div>
-      )}
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">{error}</div>
       )}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        {/* Editable form */}
+        {/* Editable form with live Decimal financial recalculation */}
         <Card className="overflow-hidden xl:col-span-2">
           <div className="h-1 w-full bg-gradient-to-r from-blue-600 to-indigo-500" />
           <CardHeader>
-            <CardTitle className="text-base">Header Fields &amp; Original Values</CardTitle>
+            <CardTitle className="text-base">Review &amp; Edit Structured Invoice Data</CardTitle>
             <CardDescription>
-              Edit extracted values below. Original extracted values are preserved read-only for full auditability.
+              Edit fields and line items with automatic Decimal recalculation. Original OCR extraction and original PDF file are preserved separately.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {(
-                [
-                  ["invoice_number", "Invoice Number", "text"],
-                  ["invoice_date", "Invoice Date (YYYY-MM-DD)", "date"],
-                  ["supplier_name", "Supplier Name", "text"],
-                  ["customer_name", "Customer Name", "text"],
-                  ["subtotal", "Subtotal", "text"],
-                  ["tax", "VAT / Tax", "text"],
-                  ["discount", "Discount", "text"],
-                  ["other_charges", "Other Charges", "text"],
-                  ["total", "Grand Total", "text"],
-                  ["currency", "Currency (ISO 4217)", "text"],
-                ] as const
-              ).map(([key, label, type]) => {
-                const origVal = orig[key];
-                const conf = invoice.field_confidence?.[key];
-                const uncertain = invoice.uncertain_fields?.includes(key);
-                return (
-                  <div
-                    key={key}
-                    className={`space-y-1.5 rounded-xl border p-3 ${
-                      uncertain ? "border-amber-300 bg-amber-50/40" : "border-slate-200/70 bg-slate-50/40"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <label className="font-semibold text-slate-700">{label}</label>
-                      <span className="text-[11px] text-slate-400">
-                        {conf != null ? `${(conf * 100).toFixed(0)}% conf` : "missing"}
-                        {uncertain ? " · uncertain" : ""}
-                      </span>
-                    </div>
-                    <Input
-                      type={type}
-                      disabled={!canEdit}
-                      value={form[key]}
-                      onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-                      className="bg-white"
-                    />
-                    <div className="text-[11px] text-slate-400">
-                      Original: <span className="font-mono text-slate-600">{origVal ?? "null"}</span>
-                    </div>
-                  </div>
-                );
-              })}
-
-              <div className="space-y-1.5 rounded-xl border border-slate-200/70 bg-slate-50/40 p-3">
-                <label className="text-xs font-semibold text-slate-700">Review Status</label>
-                <Select
-                  disabled={!canEdit}
-                  className="w-full bg-white"
-                  value={form.review_status}
-                  onChange={(e) => setForm((f) => ({ ...f, review_status: e.target.value }))}
-                >
-                  <option value="pending">Pending</option>
-                  <option value="needs_review">Needs Review</option>
-                  <option value="approved" disabled={!canApprove}>
-                    Approved {!canApprove ? "(Finance Manager / Admin)" : ""}
-                  </option>
-                  <option value="rejected" disabled={!canApprove}>
-                    Rejected {!canApprove ? "(Finance Manager / Admin)" : ""}
-                  </option>
-                </Select>
-                {canEdit && !canApprove && (
-                  <p className="text-[10px] text-amber-700">
-                    Document Reviewers can save corrections; final Approve/Reject requires Finance Manager or Admin.
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-1.5 rounded-xl border border-slate-200/70 bg-slate-50/40 p-3">
-                <label className="text-xs font-semibold text-slate-700">Correction Reason (Audit Note)</label>
-                <Input
-                  disabled={!canEdit}
-                  placeholder="Why was this value corrected?"
-                  value={form.reason}
-                  onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
-                  className="bg-white"
-                />
-              </div>
-            </div>
-
-            {/* Line Items editor */}
-            <div className="space-y-2.5 border-t border-slate-200/80 pt-5">
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-semibold text-slate-900">Line Items ({lineItems.length})</h4>
-                {canEdit && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      setLineItems((prev) => [
-                        ...prev,
-                        { line_number: prev.length + 1, description: "", quantity: "", unit_price: "", tax: "", line_total: "" },
-                      ])
-                    }
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Add Line
-                  </Button>
-                )}
-              </div>
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500">
-                    <tr>
-                      <th className="px-2.5 py-2.5">Description</th>
-                      <th className="w-20 px-2.5 py-2.5">Qty</th>
-                      <th className="w-28 px-2.5 py-2.5">Unit Price</th>
-                      <th className="w-24 px-2.5 py-2.5">VAT / Tax</th>
-                      <th className="w-28 px-2.5 py-2.5">Line Total</th>
-                      {canEdit && <th className="w-10 px-2 py-2.5" />}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {lineItems.length === 0 ? (
-                      <tr>
-                        <td colSpan={canEdit ? 6 : 5} className="py-5 text-center text-slate-400">
-                          No line items extracted.
-                        </td>
-                      </tr>
-                    ) : (
-                      lineItems.map((li, idx) => (
-                        <tr key={li.id ?? `new-${idx}`}>
-                          <td className="p-1.5">
-                            <Input
-                              disabled={!canEdit}
-                              className="h-8 text-xs"
-                              value={li.description ?? ""}
-                              onChange={(e) =>
-                                setLineItems((prev) =>
-                                  prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x))
-                                )
-                              }
-                            />
-                          </td>
-                          {(["quantity", "unit_price", "tax", "line_total"] as const).map((col) => (
-                            <td key={col} className="p-1.5">
-                              <Input
-                                disabled={!canEdit}
-                                className="h-8 text-xs"
-                                value={li[col] ?? ""}
-                                onChange={(e) =>
-                                  setLineItems((prev) =>
-                                    prev.map((x, i) => (i === idx ? { ...x, [col]: e.target.value } : x))
-                                  )
-                                }
-                              />
-                            </td>
-                          ))}
-                          {canEdit && (
-                            <td className="p-1.5 text-center">
-                              <button
-                                className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                                onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </td>
-                          )}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+          <CardContent>
+            <InvoiceEditor
+              invoice={invoice}
+              canEdit={perms.editInvoices}
+              canApprove={perms.approveInvoices}
+              onSaved={(updated) => setInvoice(updated)}
+            />
           </CardContent>
         </Card>
 
-        {/* Right column */}
+        {/* Right column: Duplicates, Validation, Correction History */}
         <div className="space-y-5">
+          {invoice.duplicate_matches && invoice.duplicate_matches.length > 0 && (
+            <Card className="overflow-hidden">
+              <div className="h-1 w-full bg-gradient-to-r from-purple-600 to-fuchsia-500" />
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <GitCompare className="h-4 w-4 text-purple-600" />
+                  Matching Invoices ({invoice.duplicate_matches.length})
+                </CardTitle>
+                <CardDescription>Inspect related documents to distinguish duplicates from cross-verification pairs</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2.5 text-xs">
+                {invoice.duplicate_matches.map((dm) => {
+                  const meta = MATCH_KIND_META[dm.match_kind] || MATCH_KIND_META.duplicate_source_document;
+                  return (
+                    <div key={`${dm.invoice_id}-${dm.document_id}`} className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                      <span className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold ${meta.style}`}>
+                        {meta.label}
+                      </span>
+                      <div className="mt-1.5 font-semibold text-slate-900">
+                        {dm.document_name || `Document #${dm.document_id}`}
+                      </div>
+                      <div className="mt-0.5 text-slate-500">
+                        Invoice #{dm.invoice_id} · {dm.file_type?.toUpperCase()} ·{" "}
+                        <strong className="text-slate-700">{formatMoney(dm.total, dm.currency)}</strong>
+                      </div>
+                      <div className="mt-2 flex gap-1.5">
+                        <Link href={`/documents/${dm.document_id}`}>
+                          <Button size="sm" variant="outline" className="h-7 text-[11px]">
+                            <Eye className="h-3 w-3" /> Open Document
+                          </Button>
+                        </Link>
+                        <Link href={`/invoices/${dm.invoice_id}`}>
+                          <Button size="sm" variant="outline" className="h-7 text-[11px]">
+                            Open Invoice
+                          </Button>
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
+
           <Card className="overflow-hidden">
             <div className="h-1 w-full bg-gradient-to-r from-amber-500 to-orange-500" />
             <CardHeader>

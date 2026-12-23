@@ -1,7 +1,7 @@
 """Financial validation service: orchestrates DB duplicate lookups and ValidationIssue persistence."""
 from __future__ import annotations
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
@@ -19,26 +19,74 @@ from app.models.base import InvoiceReviewStatus, IssueStatus
 from app.models.document import Document, ExtractedText
 from app.models.invoice import Invoice
 from app.models.validation import ValidationIssue
+from app.models.verification import CrossVerification
 from app.repositories.audit_repository import record_audit
 from app.utils.normalization import detect_currencies_in_text
 
 
-def _find_duplicates(db: Session, invoice: Invoice) -> list[DuplicateRef]:
+def find_duplicate_matches(db: Session, invoice: Invoice) -> list[DuplicateRef]:
+    """Find matching invoices across all documents and classify them cleanly:
+    - same_document: repeated invoice record inside the same uploaded document
+    - cross_verification_pair: counterpart record in a verified document pair or ledger spreadsheet
+    - duplicate_source_document: duplicate invoice appearing in another uploaded source document
+    """
     if not settings.DUPLICATE_CHECK_ENABLED or not invoice.invoice_number_normalized:
         return []
     stmt = (
-        select(Invoice, Document.original_filename)
+        select(Invoice, Document.original_filename, Document.file_type)
         .join(Document, Document.id == Invoice.document_id)
         .where(
             Invoice.id != invoice.id,
             Invoice.invoice_number_normalized == invoice.invoice_number_normalized,
-            Invoice.source_type == invoice.source_type,
         )
     )
     if invoice.supplier_normalized:
         stmt = stmt.where(Invoice.supplier_normalized == invoice.supplier_normalized)
-    rows = db.execute(stmt.order_by(Invoice.id.asc()).limit(10)).all()
-    return [DuplicateRef(invoice_id=inv.id, document_id=inv.document_id, document_name=fname) for inv, fname in rows]
+    rows = db.execute(stmt.order_by(Invoice.id.asc()).limit(15)).all()
+    if not rows:
+        return []
+
+    # Check which other document IDs are actively linked via CrossVerification with this document
+    other_doc_ids = {inv.document_id for inv, _, _ in rows if inv.document_id != invoice.document_id}
+    verified_doc_ids: set[int] = set()
+    if other_doc_ids:
+        ver_rows = db.execute(
+            select(CrossVerification.source_document_id, CrossVerification.target_document_id).where(
+                or_(
+                    CrossVerification.source_document_id == invoice.document_id,
+                    CrossVerification.target_document_id == invoice.document_id,
+                )
+            )
+        ).all()
+        for src_id, tgt_id in ver_rows:
+            verified_doc_ids.add(tgt_id if src_id == invoice.document_id else src_id)
+
+    matches: list[DuplicateRef] = []
+    for inv, fname, ftype in rows:
+        if inv.document_id == invoice.document_id:
+            kind = "same_document"
+        elif inv.source_type != invoice.source_type or inv.document_id in verified_doc_ids:
+            kind = "cross_verification_pair"
+        else:
+            kind = "duplicate_source_document"
+        matches.append(
+            DuplicateRef(
+                invoice_id=inv.id,
+                document_id=inv.document_id,
+                document_name=fname,
+                file_type=ftype,
+                source_type=inv.source_type,
+                match_kind=kind,
+                total=inv.total,
+                currency=inv.currency,
+                created_at=inv.created_at,
+            )
+        )
+    return matches
+
+
+def _find_duplicates(db: Session, invoice: Invoice) -> list[DuplicateRef]:
+    return find_duplicate_matches(db, invoice)
 
 
 def _page_currencies(db: Session, invoice: Invoice) -> set[str]:
@@ -116,8 +164,9 @@ def validate_invoice(db: Session, invoice: Invoice, *, rules: ValidationRules | 
         db.add(row)
         created.append(row)
 
-    invoice.is_duplicate = bool(duplicates)
-    invoice.duplicate_of_id = duplicates[0].invoice_id if duplicates else None
+    actual_dups = [d for d in duplicates if d.match_kind != "cross_verification_pair"]
+    invoice.is_duplicate = bool(actual_dups)
+    invoice.duplicate_of_id = actual_dups[0].invoice_id if actual_dups else None
     invoice.validation_status = summarize(issues)
     if invoice.review_status != InvoiceReviewStatus.APPROVED.value:
         if invoice.validation_status in ("errors", "warnings") or invoice.uncertain_fields:

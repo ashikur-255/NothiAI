@@ -19,7 +19,9 @@ from app.schemas.extraction import (
     ExtractedLineItem,
     LLMInvoiceResponse,
 )
+from app.utils.financial_calc import calculate_grand_total, calculate_line_total, calculate_subtotal
 from app.utils.normalization import (
+    amounts_equal,
     clean_text,
     normalize_currency,
     normalize_invoice_number,
@@ -29,7 +31,12 @@ from app.utils.normalization import (
 )
 
 UNGROUNDED_CONFIDENCE_CAP = 0.4
-_NUM_IN_TEXT = re.compile(r"\(?-?\d[\d,.\s]*\d\)?|\d")
+# Match individual numeric tokens cleanly WITHOUT merging adjacent table columns across spaces/newlines.
+_NUM_IN_TEXT = re.compile(
+    r"\(?-?\d{1,3}(?:,\d{3})+(?:\.\d{1,4})?\)?"
+    r"|\(?-?\d{1,3}(?:\.\d{3})+(?:,\d{1,4})?\)?"
+    r"|\(?-?\d+(?:[.,]\d{1,4})?\)?"
+)
 
 
 class ResponseValidationError(Exception):
@@ -69,11 +76,35 @@ def validate_response(data: dict) -> LLMInvoiceResponse:
 def _numbers_in_text(text: str) -> set[Decimal]:
     found: set[Decimal] = set()
     for token in _NUM_IN_TEXT.findall(text):
-        for candidate in {token, token.replace(" ", "")}:
-            d = to_decimal(candidate)
-            if d is not None:
-                found.add(abs(d).quantize(Decimal("0.01")))
+        d = to_decimal(token)
+        if d is not None:
+            found.add(abs(d).quantize(Decimal("0.01")))
+    # Also handle European single-space thousands grouping like "1 250.00" or "1 250,00" on a single line
+    for token in re.findall(r"(?<!\d)\d{1,3}(?: \d{3})+(?:[.,]\d{1,4})?(?!\d)", text):
+        d = to_decimal(token)
+        if d is not None:
+            found.add(abs(d).quantize(Decimal("0.01")))
     return found
+
+
+def _digits_only(value: Decimal) -> str:
+    return re.sub(r"\D", "", format(abs(value).normalize(), "f"))
+
+
+def _looks_like_ocr_digit_insertion(extracted: Decimal, expected: Decimal) -> bool:
+    """Detect common OCR errors like inserting/dropping a digit (e.g. 195.00 -> 1905.00 or 19500)."""
+    if expected == 0 or extracted == 0:
+        return False
+    ratio = max(abs(extracted), abs(expected)) / min(abs(extracted), abs(expected))
+    if ratio >= Decimal("5"):
+        return True
+    d1, d2 = _digits_only(extracted), _digits_only(expected)
+    if abs(len(d1) - len(d2)) == 1:
+        shorter, longer = (d1, d2) if len(d1) < len(d2) else (d2, d1)
+        it = iter(longer)
+        if all(ch in it for ch in shorter):
+            return True
+    return False
 
 
 def _alnum(text: str) -> str:
@@ -208,14 +239,60 @@ def normalize_and_ground(
             if raw is not None and getattr(item, fname) is None:
                 result.warnings.append(f"line {idx} {fname}: invalid numeric value '{raw}'")
                 uncertain.add("line_items")
-        if ground and item.line_total is not None and not g.has_amount(item.line_total):
-            item.confidence = min(item.confidence or 0.4, UNGROUNDED_CONFIDENCE_CAP)
-            uncertain.add("line_items")
-            result.warnings.append(f"line {idx}: line_total {item.line_total} not found in source text")
+        if ground:
+            desc_ok = g.has_name(item.description) if item.description else False
+            price_ok = g.has_amount(item.unit_price) if item.unit_price is not None else False
+            total_ok = g.has_amount(item.line_total) if item.line_total is not None else False
+            # Reject completely ungrounded phantom LLM line items (neither description nor amounts in source text)
+            if provider not in ("heuristic", "tabular") and not desc_ok and not price_ok and not total_ok:
+                result.warnings.append(
+                    f"line {idx}: dropped ungrounded line item '{item.description or ''}' (not found in source text)"
+                )
+                uncertain.add("line_items")
+                continue
+            if item.description and not desc_ok:
+                item.confidence = min(item.confidence or 0.4, UNGROUNDED_CONFIDENCE_CAP)
+                uncertain.add("line_items")
+                result.warnings.append(f"line {idx}: description '{item.description}' not found in source text")
+            if item.line_total is not None and not total_ok:
+                item.confidence = min(item.confidence or 0.4, UNGROUNDED_CONFIDENCE_CAP)
+                uncertain.add("line_items")
+                result.warnings.append(f"line {idx}: line_total {item.line_total} not found in source text")
+            # Cross-check line item arithmetic without silently overwriting
+            expected_lt = calculate_line_total(item.quantity, item.unit_price, result.currency)
+            if expected_lt is not None and item.line_total is not None:
+                if not amounts_equal(expected_lt, item.line_total, abs_tol=Decimal("0.02")):
+                    uncertain.add("line_items")
+                    result.warnings.append(
+                        f"line {idx}: suspicious line total ({item.line_total}) vs qty × unit_price ({expected_lt})"
+                    )
         if any(getattr(item, f) is not None for f in ("description", "quantity", "unit_price", "line_total")):
             result.line_items.append(item)
     for i, item in enumerate(result.line_items, start=1):
         item.line_number = i
+
+    # Cross-check extracted header amounts against line items to flag suspicious OCR misreads (never silently overwrite!)
+    calc_sub = calculate_subtotal(result.line_items, result.currency)
+    if result.subtotal is not None and calc_sub is not None:
+        if not amounts_equal(result.subtotal, calc_sub, abs_tol=Decimal("0.02")):
+            uncertain.add("subtotal")
+            if _looks_like_ocr_digit_insertion(result.subtotal, calc_sub):
+                result.warnings.append(
+                    f"subtotal: suspicious OCR amount ({result.subtotal}) diverges sharply from line-item sum ({calc_sub}); flagged for review"
+                )
+            else:
+                result.warnings.append(
+                    f"subtotal: extracted value ({result.subtotal}) does not match line-item sum ({calc_sub})"
+                )
+    base_sub = result.subtotal if result.subtotal is not None else calc_sub
+    calc_tot = calculate_grand_total(base_sub, result.tax, result.other_charges, result.discount, result.currency)
+    if result.total is not None and calc_tot is not None:
+        if not amounts_equal(result.total, calc_tot, abs_tol=Decimal("0.02")):
+            uncertain.add("total")
+            if _looks_like_ocr_digit_insertion(result.total, calc_tot):
+                result.warnings.append(
+                    f"total: suspicious OCR amount ({result.total}) diverges sharply from calculated total ({calc_tot}); flagged for review"
+                )
 
     if result.invoice_number:
         result.raw_values["invoice_number_normalized"] = normalize_invoice_number(result.invoice_number)

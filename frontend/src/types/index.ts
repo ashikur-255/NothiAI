@@ -171,6 +171,18 @@ export interface InvoiceSummary {
   updated_at: string;
 }
 
+export interface DuplicateMatch {
+  invoice_id: number;
+  document_id: number;
+  document_name: string | null;
+  file_type: string | null;
+  source_type: string;
+  match_kind: "same_document" | "duplicate_source_document" | "cross_verification_pair";
+  total: string | null;
+  currency: string | null;
+  created_at: string;
+}
+
 export interface InvoiceDetail extends InvoiceSummary {
   prompt_version: string | null;
   field_confidence: Record<string, number | null> | null;
@@ -180,6 +192,11 @@ export interface InvoiceDetail extends InvoiceSummary {
   original_values: Record<string, unknown> | null;
   reviewed_by_id: number | null;
   reviewed_at: string | null;
+  calculated_subtotal: string | null;
+  calculated_total: string | null;
+  subtotal_manual_override: boolean;
+  subtotal_discrepancy: string | null;
+  duplicate_matches: DuplicateMatch[];
   line_items: LineItem[];
   validation_issues: ValidationIssue[];
   corrections: InvoiceCorrection[];

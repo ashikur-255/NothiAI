@@ -121,7 +121,13 @@ class ExtractionEngine:
                     raise ExtractionError(f"AI extraction failed: {exc}") from exc
                 result = self._extract_heuristic(segment, text)
                 result.warnings.insert(0, f"AI extraction failed ({str(exc)[:200]}); rule-based fallback used")
-                result.uncertain_fields = sorted(set(result.uncertain_fields) | {"invoice_number", "total"})
+                # Only mark key fields uncertain if they are missing or low-confidence (avoid false alerts when grounded & valid)
+                extra_uncertain = set(result.uncertain_fields)
+                if not result.invoice_number or (result.field_confidence.get("invoice_number") or 0) < 0.75:
+                    extra_uncertain.add("invoice_number")
+                if result.total is None or (result.field_confidence.get("total") or 0) < 0.75:
+                    extra_uncertain.add("total")
+                result.uncertain_fields = sorted(extra_uncertain)
                 return result
         return self._extract_heuristic(segment, text)
 

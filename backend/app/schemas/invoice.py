@@ -5,7 +5,13 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _check_finite_decimal(v: Decimal | None) -> Decimal | None:
+    if v is not None and not v.is_finite():
+        raise ValueError("Numeric value must be finite")
+    return v
 
 
 class LineItemOut(BaseModel):
@@ -30,6 +36,23 @@ class LineItemUpdate(BaseModel):
     unit_price: Decimal | None = None
     tax: Decimal | None = None
     line_total: Decimal | None = None
+
+    @field_validator("quantity", "unit_price", "tax", "line_total")
+    @classmethod
+    def _validate_finite(cls, v: Decimal | None) -> Decimal | None:
+        return _check_finite_decimal(v)
+
+
+class DuplicateMatchOut(BaseModel):
+    invoice_id: int
+    document_id: int
+    document_name: str | None = None
+    file_type: str | None = None
+    source_type: str
+    match_kind: Literal["same_document", "duplicate_source_document", "cross_verification_pair"]
+    total: Decimal | None = None
+    currency: str | None = None
+    created_at: datetime
 
 
 class ValidationIssueOut(BaseModel):
@@ -117,6 +140,11 @@ class InvoiceDetailOut(InvoiceSummaryOut):
     original_values: dict[str, Any] | None = None
     reviewed_by_id: int | None = None
     reviewed_at: datetime | None = None
+    calculated_subtotal: Decimal | None = None
+    calculated_total: Decimal | None = None
+    subtotal_manual_override: bool = False
+    subtotal_discrepancy: Decimal | None = None
+    duplicate_matches: list[DuplicateMatchOut] = Field(default_factory=list)
     line_items: list[LineItemOut] = Field(default_factory=list)
     validation_issues: list[ValidationIssueOut] = Field(default_factory=list)
     corrections: list[InvoiceCorrectionOut] = Field(default_factory=list)
@@ -137,6 +165,11 @@ class InvoicePatch(BaseModel):
     review_status: Literal["pending", "needs_review", "approved", "rejected"] | None = None
     line_items: list[LineItemUpdate] | None = None
     reason: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("subtotal", "tax", "discount", "other_charges", "total")
+    @classmethod
+    def _validate_finite(cls, v: Decimal | None) -> Decimal | None:
+        return _check_finite_decimal(v)
 
 
 class VerificationCreate(BaseModel):
