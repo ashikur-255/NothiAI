@@ -20,9 +20,11 @@ export default function ValidationPage() {
   const [category, setCategory] = useState("");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await validationApi.list({
         severity: severity || undefined,
@@ -34,6 +36,8 @@ export default function ValidationPage() {
       setItems(res.items);
       setTotal(res.total);
       setPages(res.pages);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load validation queue");
     } finally {
       setLoading(false);
     }
@@ -45,9 +49,12 @@ export default function ValidationPage() {
 
   async function updateStatus(id: number, nextStatus: "open" | "resolved" | "ignored") {
     setBusyId(id);
+    setError(null);
     try {
       await validationApi.resolve(id, nextStatus, `Marked ${nextStatus} via Validation Console`);
       await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update validation issue");
     } finally {
       setBusyId(null);
     }
@@ -108,6 +115,10 @@ export default function ValidationPage() {
           </Button>
         </CardContent>
       </Card>
+
+      {error && (
+        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">{error}</div>
+      )}
 
       <Card>
         <CardContent className="overflow-x-auto p-0">

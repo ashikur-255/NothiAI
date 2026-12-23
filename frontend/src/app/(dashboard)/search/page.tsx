@@ -28,9 +28,11 @@ export default function SearchPage() {
   const [total, setTotal] = useState(0);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const runSearch = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await searchApi.query({
         q,
@@ -49,6 +51,8 @@ export default function SearchPage() {
       setHits(res.items);
       setTotal(res.total);
       setPages(res.pages);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Search failed");
     } finally {
       setLoading(false);
     }
@@ -201,6 +205,10 @@ export default function SearchPage() {
           )}
         </CardContent>
       </Card>
+
+      {error && (
+        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700">{error}</div>
+      )}
 
       <div className="text-xs text-slate-500">{total} result(s) found</div>
 

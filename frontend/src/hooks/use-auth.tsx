@@ -44,6 +44,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
+  useEffect(() => {
+    function onUnauthorized() {
+      setToken(null);
+      setUser(null);
+      router.replace("/login");
+    }
+    window.addEventListener("smart-invoice-unauthorized", onUnauthorized);
+    return () => window.removeEventListener("smart-invoice-unauthorized", onUnauthorized);
+  }, [router]);
+
   const login = useCallback(async (email: string, password: string) => {
     const res = await authApi.login(email, password);
     setToken(res.access_token);

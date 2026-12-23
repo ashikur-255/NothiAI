@@ -22,6 +22,7 @@ export default function InvoicesPage() {
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -36,6 +37,7 @@ export default function InvoicesPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await invoicesApi.list({
         search: search || undefined,
@@ -48,6 +50,8 @@ export default function InvoicesPage() {
       setItems(res.items);
       setTotal(res.total);
       setPages(res.pages);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load invoices");
     } finally {
       setLoading(false);
     }
@@ -119,6 +123,10 @@ export default function InvoicesPage() {
           </Button>
         </CardContent>
       </Card>
+
+      {error && (
+        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">{error}</div>
+      )}
 
       <Card>
         <CardContent className="overflow-x-auto p-0">

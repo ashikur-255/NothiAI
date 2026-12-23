@@ -57,8 +57,14 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     } catch {
       // ignore JSON parse failure
     }
-    if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/login")) {
+    if (
+      res.status === 401 &&
+      typeof window !== "undefined" &&
+      !path.startsWith("/auth/login") &&
+      !path.startsWith("/auth/register")
+    ) {
       setToken(null);
+      window.dispatchEvent(new Event("smart-invoice-unauthorized"));
     }
     throw new ApiError(message, res.status, code, details);
   }

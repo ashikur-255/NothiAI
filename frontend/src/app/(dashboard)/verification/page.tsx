@@ -24,16 +24,21 @@ export default function VerificationPage() {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [dRes, vRes] = await Promise.all([
-      documentsApi.list({ page: 1, page_size: 100 }),
-      verificationsApi.list({ page: 1, page_size: 30 }),
-    ]);
-    setDocs(dRes.items);
-    setReports(vRes.items);
-    const requestedId =
-      typeof window !== "undefined" ? Number(new URLSearchParams(window.location.search).get("id")) : 0;
-    const matched = requestedId ? vRes.items.find((r) => r.id === requestedId) : undefined;
-    setActive((prev) => matched || prev || (vRes.items.length > 0 ? vRes.items[0] : null));
+    setError(null);
+    try {
+      const [dRes, vRes] = await Promise.all([
+        documentsApi.list({ page: 1, page_size: 100 }),
+        verificationsApi.list({ page: 1, page_size: 30 }),
+      ]);
+      setDocs(dRes.items);
+      setReports(vRes.items);
+      const requestedId =
+        typeof window !== "undefined" ? Number(new URLSearchParams(window.location.search).get("id")) : 0;
+      const matched = requestedId ? vRes.items.find((r) => r.id === requestedId) : undefined;
+      setActive((prev) => matched || prev || (vRes.items.length > 0 ? vRes.items[0] : null));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load verification reports");
+    }
   }, []);
 
   useEffect(() => {
