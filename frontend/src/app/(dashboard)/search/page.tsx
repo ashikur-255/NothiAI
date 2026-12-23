@@ -2,13 +2,14 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { FileText, Search as SearchIcon, Sparkles } from "lucide-react";
+import { ArrowUpRight, FileText, Search as SearchIcon, SlidersHorizontal, Sparkles } from "lucide-react";
 import { searchApi } from "@/services/api";
 import type { SearchHit } from "@/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
+import { PageHero } from "@/components/ui/page-hero";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatMoney } from "@/utils/format";
 
@@ -63,56 +64,64 @@ export default function SearchPage() {
   }, [runSearch]);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Document Search</h1>
-        <p className="text-sm text-slate-500">
-          Search across extracted invoices and full document text using keyword matching, vector semantic similarity, or hybrid ranking.
-        </p>
-      </div>
+    <div className="space-y-6 pb-6">
+      <PageHero
+        badge={
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-xs font-medium text-blue-100">
+            <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
+            Hybrid Keyword + Vector Semantic Search
+          </span>
+        }
+        title="Document & Invoice Search"
+        description="Find invoices, line items, suppliers, amounts, or conceptual content across every processed document instantly."
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPage(1);
+            runSearch();
+          }}
+          className="flex flex-wrap gap-2.5 pt-1"
+        >
+          <div className="relative min-w-[260px] flex-1">
+            <SearchIcon className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+            <Input
+              placeholder="Search invoice #, supplier (e.g. Walton, Square, PRAN), or products (e.g. 'inverter AC')..."
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              className="h-10 border-white/20 bg-white/95 pl-10 text-slate-900 shadow-sm"
+            />
+          </div>
+          <div className="inline-flex rounded-lg border border-white/15 bg-white/10 p-1 text-xs backdrop-blur">
+            {(["hybrid", "keyword", "semantic"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setMode(m);
+                  setPage(1);
+                }}
+                className={`rounded-md px-3 py-1.5 font-medium capitalize transition-all ${
+                  mode === m ? "bg-white text-slate-900 shadow-xs" : "text-slate-200 hover:bg-white/10"
+                }`}
+              >
+                {m === "semantic" && <Sparkles className="mr-1 inline h-3 w-3" />}
+                {m}
+              </button>
+            ))}
+          </div>
+          <Button type="submit" disabled={loading} className="h-10 bg-blue-600 px-5 text-white hover:bg-blue-500">
+            {loading ? "Searching..." : "Search"}
+          </Button>
+        </form>
+      </PageHero>
 
       <Card>
         <CardContent className="space-y-3 p-4">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              setPage(1);
-              runSearch();
-            }}
-            className="flex flex-wrap gap-2"
-          >
-            <div className="relative min-w-[260px] flex-1">
-              <SearchIcon className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <Input
-                placeholder="Search invoice #, supplier (e.g. Walton, Square, PRAN), or products (e.g. 'inverter AC')..."
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                className="pl-9"
-              />
-            </div>
-            <div className="flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
-              {(["hybrid", "keyword", "semantic"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => {
-                    setMode(m);
-                    setPage(1);
-                  }}
-                  className={`rounded px-3 py-1.5 font-medium capitalize transition-colors ${
-                    mode === m ? "bg-white text-primary shadow-sm" : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {m === "semantic" && <Sparkles className="mr-1 inline h-3 w-3" />}
-                  {m}
-                </button>
-              ))}
-            </div>
-            <Button type="submit" disabled={loading}>
-              {loading ? "Searching..." : "Search"}
-            </Button>
-          </form>
-
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+            <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+            Filters &amp; Sorting
+          </div>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
             <Select
               value={fileType}
@@ -121,7 +130,7 @@ export default function SearchPage() {
                 setPage(1);
               }}
             >
-              <option value="">All types</option>
+              <option value="">All formats</option>
               <option value="pdf">PDF</option>
               <option value="image">Image</option>
               <option value="excel">Excel</option>
@@ -207,48 +216,73 @@ export default function SearchPage() {
       </Card>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700">{error}</div>
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">{error}</div>
       )}
 
-      <div className="text-xs text-slate-500">{total} result(s) found</div>
+      <div className="flex items-center justify-between text-xs text-slate-500">
+        <span>
+          <strong>{total}</strong> result{total === 1 ? "" : "s"} found
+        </span>
+      </div>
 
       <div className="space-y-3">
         {hits.length === 0 ? (
           <Card>
-            <CardContent className="py-12 text-center text-sm text-slate-500">
+            <CardContent className="py-14 text-center text-sm text-slate-500">
               {loading ? "Searching..." : "No matching documents or invoices found."}
             </CardContent>
           </Card>
         ) : (
           hits.map((h, i) => (
-            <Card key={`${h.document_id}-${h.invoice_id ?? i}`} className="transition-shadow hover:shadow-md">
-              <CardContent className="flex flex-wrap items-start justify-between gap-4 p-4">
-                <div className="min-w-0 flex-1 space-y-1">
+            <Card
+              key={`${h.document_id}-${h.invoice_id ?? i}`}
+              className="overflow-hidden transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+            >
+              <CardContent className="flex flex-wrap items-start justify-between gap-4 p-5">
+                <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <FileText className="h-4 w-4 text-primary" />
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                      <FileText className="h-4 w-4" />
+                    </div>
                     <Link
                       href={`/documents/${h.document_id}`}
-                      className="font-semibold text-slate-900 hover:text-primary"
+                      className="text-base font-bold text-slate-900 hover:text-primary"
                     >
                       {h.document_name}
                     </Link>
                     <Badge variant="secondary" className="uppercase">
                       {h.file_type}
                     </Badge>
-                    <Badge variant="info">{h.match_type} · {(h.score * 100).toFixed(0)}%</Badge>
+                    <Badge variant="info">
+                      {h.match_type} · {(h.score * 100).toFixed(0)}%
+                    </Badge>
                     <StatusBadge status={h.validation_status || h.document_status} />
                   </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                    {h.invoice_number && <span>Invoice: <strong>{h.invoice_number}</strong></span>}
-                    {h.supplier_name && <span>Supplier: <strong>{h.supplier_name}</strong></span>}
+                  <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600">
+                    {h.invoice_number && (
+                      <span>
+                        Invoice: <strong className="text-slate-900">{h.invoice_number}</strong>
+                      </span>
+                    )}
+                    {h.supplier_name && (
+                      <span>
+                        Supplier: <strong className="text-slate-900">{h.supplier_name}</strong>
+                      </span>
+                    )}
                     {h.customer_name && <span>Customer: {h.customer_name}</span>}
                     {h.invoice_date && <span>Date: {h.invoice_date}</span>}
-                    {h.total != null && <span>Total: <strong>{formatMoney(h.total, h.currency)}</strong></span>}
+                    {h.total != null && (
+                      <span>
+                        Total: <strong className="text-slate-900">{formatMoney(h.total, h.currency)}</strong>
+                      </span>
+                    )}
                     {h.page_number != null && <span>Page {h.page_number}</span>}
                   </div>
-                  {h.snippet && <p className="text-xs text-slate-500">{h.snippet}</p>}
+                  {h.snippet && (
+                    <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-600">{h.snippet}</p>
+                  )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex items-center gap-2">
                   <Link href={`/documents/${h.document_id}`}>
                     <Button size="sm" variant="outline">
                       Open Document
@@ -256,7 +290,9 @@ export default function SearchPage() {
                   </Link>
                   {h.invoice_id && (
                     <Link href={`/invoices/${h.invoice_id}`}>
-                      <Button size="sm">Inspect Invoice</Button>
+                      <Button size="sm" className="bg-gradient-to-r from-blue-600 to-indigo-600">
+                        Inspect Invoice <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Button>
                     </Link>
                   )}
                 </div>
@@ -268,7 +304,7 @@ export default function SearchPage() {
 
       <div className="flex items-center justify-between text-xs text-slate-500">
         <span>
-          Page {page} of {pages}
+          Page <strong>{page}</strong> of <strong>{pages}</strong>
         </span>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>

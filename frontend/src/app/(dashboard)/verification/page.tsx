@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { GitCompare, Play } from "lucide-react";
+import { ArrowRight, GitCompare, Play, Sparkles } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { documentsApi, verificationsApi } from "@/services/api";
 import type { DocumentItem, VerificationReport } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select } from "@/components/ui/input";
+import { PageHero } from "@/components/ui/page-hero";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateTime } from "@/utils/format";
 
@@ -65,27 +66,32 @@ export default function VerificationPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Cross-Document Verification</h1>
-        <p className="text-sm text-slate-500">
-          Reconcile extracted invoices across PDF-to-PDF documents or PDF-to-Excel/CSV ledgers with deterministic arithmetic & normalization.
-        </p>
-      </div>
+    <div className="space-y-6 pb-6">
+      <PageHero
+        badge={
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-xs font-medium text-cyan-200">
+            <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+            PDF-to-PDF &amp; PDF-to-Excel Deterministic Reconciliation
+          </span>
+        }
+        title="Cross-Document Verification"
+        description="Compare extracted invoice fields, VAT, totals, and line items across PDFs and accounting spreadsheets with deterministic normalization."
+      />
 
-      {/* Selector bar */}
-      <Card>
+      {/* Comparison Launcher */}
+      <Card className="overflow-hidden">
+        <div className="h-1 w-full bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-500" />
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle className="flex items-center gap-2 text-base">
             <GitCompare className="h-4 w-4 text-primary" />
-            Run New Comparison
+            Run New Document Comparison
           </CardTitle>
-          <CardDescription>Select two processed documents to compare headers, amounts, tax, totals, and line items.</CardDescription>
+          <CardDescription>Choose any two processed documents to generate a field-by-field reconciliation report.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">Source Document (e.g. PDF Invoice)</label>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Source Document (e.g. PDF Invoice)</label>
               <Select className="w-full" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
                 <option value="">Select source...</option>
                 {docs.map((d) => (
@@ -95,8 +101,8 @@ export default function VerificationPage() {
                 ))}
               </Select>
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">Target Document (PDF / Excel / CSV)</label>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Target Document (PDF / Excel / CSV)</label>
               <Select className="w-full" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
                 <option value="">Select target...</option>
                 {docs.map((d) => (
@@ -106,8 +112,8 @@ export default function VerificationPage() {
                 ))}
               </Select>
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium text-slate-700">Comparison Mode</label>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700">Comparison Mode</label>
               <Select
                 className="w-full"
                 value={vType}
@@ -119,78 +125,103 @@ export default function VerificationPage() {
               </Select>
             </div>
             <div className="flex items-end">
-              <Button className="w-full" onClick={handleCompare} disabled={running || !canWrite}>
+              <Button
+                className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 shadow-sm hover:from-blue-500 hover:to-indigo-500"
+                onClick={handleCompare}
+                disabled={running || !canWrite}
+              >
                 <Play className="h-4 w-4" /> {running ? "Comparing..." : "Compare Documents"}
               </Button>
             </div>
           </div>
-          {error && <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>}
+          {error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+              {error}
+            </div>
+          )}
         </CardContent>
       </Card>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-4">
         {/* Past reports sidebar */}
         <Card className="xl:col-span-1">
-          <CardHeader>
-            <CardTitle>Verification History</CardTitle>
-            <CardDescription>{reports.length} report(s)</CardDescription>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Verification History</CardTitle>
+            <CardDescription>{reports.length} saved report(s)</CardDescription>
           </CardHeader>
-          <CardContent className="max-h-[600px] divide-y divide-slate-100 overflow-y-auto p-2">
+          <CardContent className="max-h-[620px] space-y-2 overflow-y-auto p-3">
             {reports.length === 0 ? (
-              <p className="py-8 text-center text-xs text-slate-400">No verifications yet.</p>
+              <p className="py-10 text-center text-xs text-slate-400">No verifications yet.</p>
             ) : (
-              reports.map((r) => (
-                <button
-                  key={r.id}
-                  onClick={() => setActive(r)}
-                  className={`w-full rounded-lg p-3 text-left transition-colors ${
-                    active?.id === r.id ? "bg-primary/10" : "hover:bg-slate-50"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900">Report #{r.id}</span>
-                    <StatusBadge status={r.status} />
-                  </div>
-                  <p className="mt-1 truncate text-xs text-slate-700">{r.source_document_name}</p>
-                  <p className="truncate text-[11px] text-slate-500">vs {r.target_document_name}</p>
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    {r.verification_type.replaceAll("_", " ").toUpperCase()} ·{" "}
-                    {r.match_score != null ? `${r.match_score}%` : "—"} · {formatDateTime(r.created_at)}
-                  </p>
-                </button>
-              ))
+              reports.map((r) => {
+                const selected = active?.id === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    onClick={() => setActive(r)}
+                    className={`w-full rounded-xl border p-3 text-left transition-all ${
+                      selected
+                        ? "border-blue-300 bg-blue-50/70 shadow-xs"
+                        : "border-slate-200/70 bg-white hover:border-slate-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900">Report #{r.id}</span>
+                      <StatusBadge status={r.status} />
+                    </div>
+                    <p className="mt-1.5 truncate text-xs font-medium text-slate-800">{r.source_document_name}</p>
+                    <p className="flex items-center gap-1 truncate text-[11px] text-slate-500">
+                      <ArrowRight className="h-2.5 w-2.5 shrink-0" /> {r.target_document_name}
+                    </p>
+                    <div className="mt-2 flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="uppercase">{r.verification_type.replaceAll("_", " ")}</span>
+                      <strong className="text-slate-700">{r.match_score != null ? `${r.match_score}%` : "—"}</strong>
+                    </div>
+                  </button>
+                );
+              })
             )}
           </CardContent>
         </Card>
 
         {/* Detailed comparison table */}
-        <Card className="xl:col-span-3">
+        <Card className="overflow-hidden xl:col-span-3">
           {!active ? (
-            <CardContent className="py-16 text-center text-sm text-slate-500">
+            <CardContent className="py-20 text-center text-sm text-slate-500">
               Select two documents above and click <strong>Compare Documents</strong> to view side-by-side results.
             </CardContent>
           ) : (
             <>
+              <div
+                className={`h-1 w-full bg-gradient-to-r ${
+                  active.status === "match"
+                    ? "from-emerald-500 to-teal-500"
+                    : active.status === "mismatch"
+                      ? "from-red-500 to-orange-500"
+                      : "from-amber-500 to-yellow-500"
+                }`}
+              />
               <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
                 <div>
-                  <CardTitle className="flex items-center gap-2 text-base">
+                  <CardTitle className="flex flex-wrap items-center gap-2 text-base">
                     Report #{active.id}: {active.source_document_name} vs {active.target_document_name}
                     <StatusBadge status={active.status} />
                   </CardTitle>
-                  <CardDescription>
-                    Type: {active.verification_type.replaceAll("_", " ").toUpperCase()} · Field Match Score:{" "}
-                    {active.match_score != null ? `${active.match_score}%` : "—"} · {formatDateTime(active.created_at)}
+                  <CardDescription className="mt-1">
+                    Mode: {active.verification_type.replaceAll("_", " ").toUpperCase()} · Field Match Score:{" "}
+                    <strong>{active.match_score != null ? `${active.match_score}%` : "—"}</strong> ·{" "}
+                    {formatDateTime(active.created_at)}
                   </CardDescription>
                 </div>
                 {active.summary && (
                   <div className="flex flex-wrap gap-2 text-xs">
-                    <span className="rounded-md bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">
+                    <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">
                       Matched: {active.summary.matched_records ?? 0}
                     </span>
-                    <span className="rounded-md bg-red-50 px-2.5 py-1 font-medium text-red-700">
+                    <span className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 font-semibold text-red-700">
                       Mismatched: {active.summary.mismatched_records ?? 0}
                     </span>
-                    <span className="rounded-md bg-amber-50 px-2.5 py-1 font-medium text-amber-800">
+                    <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">
                       Missing: {active.summary.missing_in_target ?? 0}
                     </span>
                   </div>
@@ -198,45 +229,45 @@ export default function VerificationPage() {
               </CardHeader>
               <CardContent className="overflow-x-auto p-0">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-y border-slate-200 bg-slate-50 text-slate-500">
+                  <thead className="border-y border-slate-200 bg-slate-50/80 uppercase text-slate-500">
                     <tr>
-                      <th className="px-4 py-2.5">Record</th>
-                      <th className="px-4 py-2.5">Field / Scope</th>
-                      <th className="px-4 py-2.5">Source Value</th>
-                      <th className="px-4 py-2.5">Target Value</th>
-                      <th className="px-4 py-2.5">Difference</th>
-                      <th className="px-4 py-2.5">Status</th>
-                      <th className="px-4 py-2.5">Notes</th>
+                      <th className="px-4 py-3">Record</th>
+                      <th className="px-4 py-3">Field / Scope</th>
+                      <th className="px-4 py-3">Source Value</th>
+                      <th className="px-4 py-3">Target Value</th>
+                      <th className="px-4 py-3">Difference</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {active.results.map((row) => {
                       const rowBg =
                         row.status === "mismatch"
-                          ? "bg-red-50/50"
+                          ? "bg-red-50/60"
                           : row.status === "missing" || row.status === "uncertain" || row.status === "requires_manual_review"
-                            ? "bg-amber-50/40"
+                            ? "bg-amber-50/50"
                             : row.scope === "record"
-                              ? "bg-slate-50/80 font-semibold"
+                              ? "bg-slate-50 font-semibold"
                               : "";
                       return (
                         <tr key={row.id} className={rowBg}>
-                          <td className="px-4 py-2 font-mono text-slate-700">{row.record_key || "—"}</td>
-                          <td className="px-4 py-2 text-slate-800">
+                          <td className="px-4 py-2.5 font-mono text-slate-700">{row.record_key || "—"}</td>
+                          <td className="px-4 py-2.5 text-slate-800">
                             {row.field_name}
                             {row.scope !== "field" && (
-                              <span className="ml-1.5 rounded bg-slate-200/70 px-1 py-0.5 text-[10px] uppercase text-slate-600">
+                              <span className="ml-1.5 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] uppercase text-slate-600">
                                 {row.scope}
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-2 font-mono text-slate-900">{row.source_value ?? "—"}</td>
-                          <td className="px-4 py-2 font-mono text-slate-900">{row.target_value ?? "—"}</td>
-                          <td className="px-4 py-2 font-mono text-slate-600">{row.difference ?? "—"}</td>
-                          <td className="px-4 py-2">
+                          <td className="px-4 py-2.5 font-mono text-slate-900">{row.source_value ?? "—"}</td>
+                          <td className="px-4 py-2.5 font-mono text-slate-900">{row.target_value ?? "—"}</td>
+                          <td className="px-4 py-2.5 font-mono font-semibold text-slate-700">{row.difference ?? "—"}</td>
+                          <td className="px-4 py-2.5">
                             <StatusBadge status={row.status} />
                           </td>
-                          <td className="px-4 py-2 text-slate-500">
+                          <td className="px-4 py-2.5 text-slate-500">
                             {row.note || (row.similarity != null ? `${row.similarity}% sim` : "—")}
                           </td>
                         </tr>

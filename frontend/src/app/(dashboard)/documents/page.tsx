@@ -2,15 +2,31 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Eye, RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
+import { Eye, Files, RefreshCw, ScanLine, Search, Trash2, UploadCloud } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { documentsApi } from "@/services/api";
 import type { DocumentItem } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
+import { PageHero } from "@/components/ui/page-hero";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatBytes, formatDateTime, formatDuration } from "@/utils/format";
+
+const FORMAT_BADGE: Record<string, string> = {
+  pdf: "bg-blue-50 text-blue-700 border-blue-200",
+  image: "bg-orange-50 text-orange-700 border-orange-200",
+  excel: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  csv: "bg-violet-50 text-violet-700 border-violet-200",
+};
+
+const STATUS_PILLS = [
+  { value: "", label: "All" },
+  { value: "completed", label: "Completed" },
+  { value: "needs_review", label: "Needs Review" },
+  { value: "processing", label: "Processing" },
+  { value: "failed", label: "Failed" },
+];
 
 export default function DocumentsPage() {
   const { user } = useAuth();
@@ -89,24 +105,39 @@ export default function DocumentsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">All Documents</h1>
-          <p className="text-sm text-slate-500">{total} document(s) stored in the system.</p>
-        </div>
-        <Link href="/upload">
-          <Button size="sm">
-            <UploadCloud className="h-4 w-4" />
-            Upload Documents
-          </Button>
-        </Link>
-      </div>
+    <div className="space-y-6 pb-6">
+      <PageHero
+        badge={
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-xs font-medium text-blue-100">
+            <Files className="h-3.5 w-3.5 text-blue-300" />
+            {total.toLocaleString()} Document{total === 1 ? "" : "s"} Repository
+          </span>
+        }
+        title="All Documents"
+        description="Browse, filter, inspect visual page previews, and reprocess every PDF, image, Excel, and CSV document stored in your workspace."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={load}
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+            </Button>
+            <Link href="/upload">
+              <Button size="sm" className="bg-blue-600 text-white hover:bg-blue-500">
+                <UploadCloud className="h-4 w-4" /> Upload Documents
+              </Button>
+            </Link>
+          </>
+        }
+      />
 
-      {/* Filters */}
+      {/* Filter Bar */}
       <Card>
         <CardContent className="flex flex-wrap items-center gap-3 p-4">
-          <div className="relative min-w-[220px] flex-1">
+          <div className="relative min-w-[240px] flex-1">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <Input
               placeholder="Search by filename..."
@@ -118,6 +149,22 @@ export default function DocumentsPage() {
               className="pl-9"
             />
           </div>
+          <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs">
+            {STATUS_PILLS.map((p) => (
+              <button
+                key={p.label}
+                onClick={() => {
+                  setStatus(p.value);
+                  setPage(1);
+                }}
+                className={`rounded-md px-2.5 py-1 font-medium transition-all ${
+                  status === p.value ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
           <Select
             value={fileType}
             onChange={(e) => {
@@ -125,89 +172,90 @@ export default function DocumentsPage() {
               setPage(1);
             }}
           >
-            <option value="">All types</option>
+            <option value="">All formats</option>
             <option value="pdf">PDF</option>
             <option value="image">Image</option>
             <option value="excel">Excel</option>
             <option value="csv">CSV</option>
           </Select>
-          <Select
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">All statuses</option>
-            <option value="completed">Completed</option>
-            <option value="needs_review">Needs Review</option>
-            <option value="processing">Processing</option>
-            <option value="queued">Queued</option>
-            <option value="failed">Failed</option>
-          </Select>
-          <Button variant="outline" size="sm" onClick={load}>
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
         </CardContent>
       </Card>
 
-      {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">{error}</div>}
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">{error}</div>
+      )}
 
-      <Card>
+      <Card className="overflow-hidden">
         <CardContent className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50/70 text-xs uppercase text-slate-500">
+            <thead className="border-b border-slate-200 bg-slate-50/80 text-xs uppercase text-slate-500">
               <tr>
-                <th className="px-4 py-3">File Name</th>
-                <th className="px-4 py-3">Type</th>
-                <th className="px-4 py-3">Pages</th>
-                <th className="px-4 py-3">File Size</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Processing Time</th>
-                <th className="px-4 py-3">Upload Date</th>
-                <th className="px-4 py-3 text-right">Actions</th>
+                <th className="px-5 py-3.5">Document</th>
+                <th className="px-5 py-3.5">Format</th>
+                <th className="px-5 py-3.5">Pages</th>
+                <th className="px-5 py-3.5">File Size</th>
+                <th className="px-5 py-3.5">Status</th>
+                <th className="px-5 py-3.5">Speed</th>
+                <th className="px-5 py-3.5">Uploaded</th>
+                <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading && items.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-sm text-slate-500">
+                  <td colSpan={8} className="py-14 text-center text-sm text-slate-500">
                     Loading documents...
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-sm text-slate-500">
+                  <td colSpan={8} className="py-14 text-center text-sm text-slate-500">
                     No matching documents found.
                   </td>
                 </tr>
               ) : (
                 items.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3">
-                      <Link href={`/documents/${doc.id}`} className="font-medium text-slate-900 hover:text-primary">
-                        {doc.original_filename}
-                      </Link>
-                      {doc.ocr_used && (
-                        <span className="ml-2 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
-                          OCR
-                        </span>
-                      )}
+                  <tr key={doc.id} className="transition-colors hover:bg-slate-50/80">
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-[10px] font-bold uppercase ${
+                            FORMAT_BADGE[doc.file_type] || "border-slate-200 bg-slate-50 text-slate-600"
+                          }`}
+                        >
+                          {doc.file_type === "excel" ? "XLS" : doc.file_type === "image" ? "IMG" : doc.file_type}
+                        </div>
+                        <div className="min-w-0">
+                          <Link
+                            href={`/documents/${doc.id}`}
+                            className="block truncate font-semibold text-slate-900 hover:text-primary"
+                          >
+                            {doc.original_filename}
+                          </Link>
+                          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+                            <span>#{doc.id}</span>
+                            {doc.ocr_used && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-blue-50 px-1.5 py-0.2 text-[10px] font-semibold text-blue-700">
+                                <ScanLine className="h-2.5 w-2.5" /> OCR
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
                     </td>
-                    <td className="px-4 py-3 text-xs uppercase text-slate-600">{doc.file_type}</td>
-                    <td className="px-4 py-3 text-xs text-slate-600">{doc.page_count ?? "—"}</td>
-                    <td className="px-4 py-3 text-xs text-slate-600">{formatBytes(doc.file_size)}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-5 py-3.5 text-xs font-medium uppercase text-slate-600">{doc.file_type}</td>
+                    <td className="px-5 py-3.5 text-xs text-slate-600">{doc.page_count ?? "—"}</td>
+                    <td className="px-5 py-3.5 text-xs text-slate-600">{formatBytes(doc.file_size)}</td>
+                    <td className="px-5 py-3.5">
                       <StatusBadge status={doc.status} />
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">{formatDuration(doc.processing_time_ms)}</td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{formatDateTime(doc.created_at)}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-5 py-3.5 font-mono text-xs text-slate-600">{formatDuration(doc.processing_time_ms)}</td>
+                    <td className="px-5 py-3.5 text-xs text-slate-500">{formatDateTime(doc.created_at)}</td>
+                    <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-1">
                         <Link href={`/documents/${doc.id}`}>
-                          <Button variant="ghost" size="icon" title="Inspect">
-                            <Eye className="h-4 w-4 text-slate-600" />
+                          <Button variant="outline" size="sm" className="h-8 text-xs">
+                            <Eye className="h-3.5 w-3.5" /> Inspect
                           </Button>
                         </Link>
                         {canWrite && (
@@ -242,10 +290,9 @@ export default function DocumentsPage() {
         </CardContent>
       </Card>
 
-      {/* Pagination */}
       <div className="flex items-center justify-between text-xs text-slate-500">
         <span>
-          Page {page} of {pages} ({total} total)
+          Page <strong>{page}</strong> of <strong>{pages}</strong> ({total} total)
         </span>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>

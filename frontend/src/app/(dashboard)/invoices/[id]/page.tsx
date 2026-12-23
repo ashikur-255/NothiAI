@@ -3,13 +3,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { AlertTriangle, ArrowLeft, CheckCircle2, History, Plus, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, History, Plus, Save, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { invoicesApi } from "@/services/api";
 import type { InvoiceDetail, LineItem } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
+import { PageHero } from "@/components/ui/page-hero";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateTime } from "@/utils/format";
 
@@ -112,13 +113,21 @@ export default function InvoiceDetailPage() {
   }
 
   if (loading && !invoice) {
-    return <div className="py-12 text-center text-sm text-slate-500">Loading invoice review workspace...</div>;
+    return (
+      <div className="space-y-5">
+        <div className="h-28 animate-pulse rounded-2xl bg-slate-200/70" />
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+          <div className="h-96 animate-pulse rounded-xl bg-slate-200/70 xl:col-span-2" />
+          <div className="h-96 animate-pulse rounded-xl bg-slate-200/70" />
+        </div>
+      </div>
+    );
   }
 
   if (!invoice) {
     return (
       <Card>
-        <CardContent className="py-8 text-center text-sm text-red-600">{error || "Invoice not found"}</CardContent>
+        <CardContent className="py-10 text-center text-sm text-red-600">{error || "Invoice not found"}</CardContent>
       </Card>
     );
   }
@@ -126,59 +135,84 @@ export default function InvoiceDetailPage() {
   const orig = (invoice.original_values || {}) as Record<string, string | null | undefined>;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link href="/invoices" className="mb-1 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-primary">
-            <ArrowLeft className="h-3.5 w-3.5" /> Extracted Invoices
-          </Link>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold text-slate-900">
-              Invoice {invoice.invoice_number || `#${invoice.id}`}
-            </h1>
+    <div className="space-y-6 pb-6">
+      <PageHero
+        badge={
+          <>
+            <Link
+              href="/invoices"
+              className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-xs font-medium text-slate-200 hover:bg-white/20"
+            >
+              <ArrowLeft className="h-3 w-3" /> Extracted Invoices
+            </Link>
             <StatusBadge status={invoice.validation_status} />
             <StatusBadge status={invoice.review_status} />
-          </div>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Source:{" "}
-            <Link href={`/documents/${invoice.document_id}`} className="text-primary hover:underline">
-              {invoice.document_name || `Document #${invoice.document_id}`}
-            </Link>{" "}
-            · Provider: {invoice.extraction_provider || "—"} · Confidence:{" "}
-            {invoice.overall_confidence != null ? `${(invoice.overall_confidence * 100).toFixed(1)}%` : "—"}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {canEdit ? (
-            <>
-              <Button variant="outline" size="sm" onClick={() => handleSave("approved")} disabled={saving}>
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Save & Approve
+          </>
+        }
+        title={`Invoice ${invoice.invoice_number || `#${invoice.id}`}`}
+        description={`Provider: ${invoice.extraction_provider || "—"} · Confidence: ${
+          invoice.overall_confidence != null ? `${(invoice.overall_confidence * 100).toFixed(1)}%` : "—"
+        } · Source: ${invoice.document_name || `Document #${invoice.document_id}`}`}
+        actions={
+          <>
+            <Link href={`/documents/${invoice.document_id}`}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+              >
+                <FileText className="h-3.5 w-3.5" /> View Document
               </Button>
-              <Button size="sm" onClick={() => handleSave()} disabled={saving}>
-                <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save Corrections"}
-              </Button>
-            </>
-          ) : (
-            <span className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
-              Read-only (Viewer role)
-            </span>
-          )}
-        </div>
-      </div>
+            </Link>
+            {canEdit ? (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => handleSave("approved")}
+                  disabled={saving}
+                  className="bg-emerald-500 text-white hover:bg-emerald-400"
+                >
+                  <CheckCircle2 className="h-4 w-4" /> Save &amp; Approve
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => handleSave()}
+                  disabled={saving}
+                  className="bg-blue-600 text-white hover:bg-blue-500"
+                >
+                  <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save Corrections"}
+                </Button>
+              </>
+            ) : (
+              <span className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs text-slate-200">
+                Read-only (Viewer)
+              </span>
+            )}
+          </>
+        }
+      />
 
-      {notice && <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">{notice}</div>}
-      {error && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">{error}</div>}
+      {notice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          {notice}
+        </div>
+      )}
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">{error}</div>
+      )}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         {/* Editable form */}
-        <Card className="xl:col-span-2">
+        <Card className="overflow-hidden xl:col-span-2">
+          <div className="h-1 w-full bg-gradient-to-r from-blue-600 to-indigo-500" />
           <CardHeader>
-            <CardTitle>Header Fields & Original Values</CardTitle>
+            <CardTitle className="text-base">Header Fields &amp; Original Values</CardTitle>
             <CardDescription>
-              Edit extracted values below. Original extracted values are preserved read-only for auditability.
+              Edit extracted values below. Original extracted values are preserved read-only for full auditability.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5">
+          <CardContent className="space-y-6">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {(
                 [
@@ -187,10 +221,10 @@ export default function InvoiceDetailPage() {
                   ["supplier_name", "Supplier Name", "text"],
                   ["customer_name", "Customer Name", "text"],
                   ["subtotal", "Subtotal", "text"],
-                  ["tax", "Tax", "text"],
+                  ["tax", "VAT / Tax", "text"],
                   ["discount", "Discount", "text"],
                   ["other_charges", "Other Charges", "text"],
-                  ["total", "Total Amount", "text"],
+                  ["total", "Grand Total", "text"],
                   ["currency", "Currency (ISO 4217)", "text"],
                 ] as const
               ).map(([key, label, type]) => {
@@ -198,9 +232,14 @@ export default function InvoiceDetailPage() {
                 const conf = invoice.field_confidence?.[key];
                 const uncertain = invoice.uncertain_fields?.includes(key);
                 return (
-                  <div key={key} className="space-y-1">
+                  <div
+                    key={key}
+                    className={`space-y-1.5 rounded-xl border p-3 ${
+                      uncertain ? "border-amber-300 bg-amber-50/40" : "border-slate-200/70 bg-slate-50/40"
+                    }`}
+                  >
                     <div className="flex items-center justify-between text-xs">
-                      <label className="font-medium text-slate-700">{label}</label>
+                      <label className="font-semibold text-slate-700">{label}</label>
                       <span className="text-[11px] text-slate-400">
                         {conf != null ? `${(conf * 100).toFixed(0)}% conf` : "missing"}
                         {uncertain ? " · uncertain" : ""}
@@ -208,21 +247,23 @@ export default function InvoiceDetailPage() {
                     </div>
                     <Input
                       type={type}
+                      disabled={!canEdit}
                       value={form[key]}
                       onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-                      className={uncertain ? "border-amber-400 bg-amber-50/30" : ""}
+                      className="bg-white"
                     />
                     <div className="text-[11px] text-slate-400">
-                      Original extracted: <span className="font-mono text-slate-600">{origVal ?? "null"}</span>
+                      Original: <span className="font-mono text-slate-600">{origVal ?? "null"}</span>
                     </div>
                   </div>
                 );
               })}
 
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-700">Review Status</label>
+              <div className="space-y-1.5 rounded-xl border border-slate-200/70 bg-slate-50/40 p-3">
+                <label className="text-xs font-semibold text-slate-700">Review Status</label>
                 <Select
-                  className="w-full"
+                  disabled={!canEdit}
+                  className="w-full bg-white"
                   value={form.review_status}
                   onChange={(e) => setForm((f) => ({ ...f, review_status: e.target.value }))}
                 >
@@ -233,49 +274,53 @@ export default function InvoiceDetailPage() {
                 </Select>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-700">Correction Reason (Audit Note)</label>
+              <div className="space-y-1.5 rounded-xl border border-slate-200/70 bg-slate-50/40 p-3">
+                <label className="text-xs font-semibold text-slate-700">Correction Reason (Audit Note)</label>
                 <Input
+                  disabled={!canEdit}
                   placeholder="Why was this value corrected?"
                   value={form.reason}
                   onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
+                  className="bg-white"
                 />
               </div>
             </div>
 
             {/* Line Items editor */}
-            <div className="space-y-2 border-t border-slate-100 pt-4">
+            <div className="space-y-2.5 border-t border-slate-200/80 pt-5">
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-semibold text-slate-900">Line Items ({lineItems.length})</h4>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setLineItems((prev) => [
-                      ...prev,
-                      { line_number: prev.length + 1, description: "", quantity: "", unit_price: "", tax: "", line_total: "" },
-                    ])
-                  }
-                >
-                  <Plus className="h-3.5 w-3.5" /> Add Line
-                </Button>
+                {canEdit && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setLineItems((prev) => [
+                        ...prev,
+                        { line_number: prev.length + 1, description: "", quantity: "", unit_price: "", tax: "", line_total: "" },
+                      ])
+                    }
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Line
+                  </Button>
+                )}
               </div>
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-500">
                     <tr>
-                      <th className="px-2 py-2">Description</th>
-                      <th className="w-20 px-2 py-2">Qty</th>
-                      <th className="w-24 px-2 py-2">Unit Price</th>
-                      <th className="w-20 px-2 py-2">Tax</th>
-                      <th className="w-24 px-2 py-2">Line Total</th>
-                      <th className="w-10 px-2 py-2" />
+                      <th className="px-2.5 py-2.5">Description</th>
+                      <th className="w-20 px-2.5 py-2.5">Qty</th>
+                      <th className="w-28 px-2.5 py-2.5">Unit Price</th>
+                      <th className="w-24 px-2.5 py-2.5">VAT / Tax</th>
+                      <th className="w-28 px-2.5 py-2.5">Line Total</th>
+                      {canEdit && <th className="w-10 px-2 py-2.5" />}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {lineItems.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-4 text-center text-slate-400">
+                        <td colSpan={canEdit ? 6 : 5} className="py-5 text-center text-slate-400">
                           No line items extracted.
                         </td>
                       </tr>
@@ -284,6 +329,7 @@ export default function InvoiceDetailPage() {
                         <tr key={li.id ?? `new-${idx}`}>
                           <td className="p-1.5">
                             <Input
+                              disabled={!canEdit}
                               className="h-8 text-xs"
                               value={li.description ?? ""}
                               onChange={(e) =>
@@ -296,6 +342,7 @@ export default function InvoiceDetailPage() {
                           {(["quantity", "unit_price", "tax", "line_total"] as const).map((col) => (
                             <td key={col} className="p-1.5">
                               <Input
+                                disabled={!canEdit}
                                 className="h-8 text-xs"
                                 value={li[col] ?? ""}
                                 onChange={(e) =>
@@ -306,14 +353,16 @@ export default function InvoiceDetailPage() {
                               />
                             </td>
                           ))}
-                          <td className="p-1.5 text-center">
-                            <button
-                              className="text-slate-400 hover:text-red-600"
-                              onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </td>
+                          {canEdit && (
+                            <td className="p-1.5 text-center">
+                              <button
+                                className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                                onClick={() => setLineItems((prev) => prev.filter((_, i) => i !== idx))}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       ))
                     )}
@@ -324,30 +373,34 @@ export default function InvoiceDetailPage() {
           </CardContent>
         </Card>
 
-        {/* Right column: Validation Issues + Correction History */}
+        {/* Right column */}
         <div className="space-y-5">
-          <Card>
+          <Card className="overflow-hidden">
+            <div className="h-1 w-full bg-gradient-to-r from-amber-500 to-orange-500" />
             <CardHeader>
-              <CardTitle className="flex items-center gap-1.5">
+              <CardTitle className="flex items-center gap-2 text-base">
                 <AlertTriangle className="h-4 w-4 text-amber-600" />
                 Validation Issues ({invoice.validation_issues.length})
               </CardTitle>
               <CardDescription>Re-evaluated automatically after every save</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2 text-xs">
+            <CardContent className="space-y-2.5 text-xs">
               {invoice.validation_issues.length === 0 ? (
-                <p className="py-4 text-center text-emerald-700">All financial validation checks passed.</p>
+                <div className="rounded-xl border border-dashed border-emerald-200 bg-emerald-50/50 py-6 text-center font-medium text-emerald-700">
+                  All financial validation checks passed.
+                </div>
               ) : (
                 invoice.validation_issues.map((vi) => (
-                  <div key={vi.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <div key={vi.id} className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900">{vi.rule_code}</span>
+                      <span className="font-bold text-slate-900">{vi.rule_code}</span>
                       <StatusBadge status={vi.status === "open" ? vi.severity : vi.status} />
                     </div>
                     <p className="mt-1 text-slate-700">{vi.message}</p>
                     {(vi.expected_value || vi.actual_value) && (
-                      <p className="mt-1 font-mono text-[11px] text-slate-500">
-                        Expected: {vi.expected_value ?? "—"} · Actual: {vi.actual_value ?? "—"}
+                      <p className="mt-1.5 font-mono text-[11px] text-slate-500">
+                        Expected: <span className="text-emerald-700">{vi.expected_value ?? "—"}</span> · Actual:{" "}
+                        <span className="text-red-700">{vi.actual_value ?? "—"}</span>
                       </p>
                     )}
                   </div>
@@ -356,27 +409,28 @@ export default function InvoiceDetailPage() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="overflow-hidden">
+            <div className="h-1 w-full bg-gradient-to-r from-violet-600 to-purple-500" />
             <CardHeader>
-              <CardTitle className="flex items-center gap-1.5">
-                <History className="h-4 w-4 text-slate-500" />
+              <CardTitle className="flex items-center gap-2 text-base">
+                <History className="h-4 w-4 text-violet-600" />
                 Correction History ({invoice.corrections.length})
               </CardTitle>
               <CardDescription>Immutable field-level audit trail</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2 text-xs">
+            <CardContent className="space-y-2.5 text-xs">
               {invoice.corrections.length === 0 ? (
-                <p className="py-4 text-center text-slate-400">No manual corrections recorded yet.</p>
+                <p className="py-6 text-center text-slate-400">No manual corrections recorded yet.</p>
               ) : (
                 invoice.corrections.map((c) => (
-                  <div key={c.id} className="rounded-lg border border-slate-100 bg-slate-50/70 p-2.5">
-                    <div className="flex items-center justify-between font-medium text-slate-900">
+                  <div key={c.id} className="rounded-xl border border-slate-200/70 bg-slate-50/70 p-3">
+                    <div className="flex items-center justify-between font-semibold text-slate-900">
                       <span>{c.field_name}</span>
-                      <span className="text-[10px] text-slate-400">{formatDateTime(c.created_at)}</span>
+                      <span className="text-[10px] font-normal text-slate-400">{formatDateTime(c.created_at)}</span>
                     </div>
-                    <div className="mt-1 font-mono text-[11px]">
-                      <span className="text-red-600 line-through">{c.old_value ?? "null"}</span> →{" "}
-                      <span className="text-emerald-700">{c.new_value ?? "null"}</span>
+                    <div className="mt-1.5 font-mono text-[11px]">
+                      <span className="rounded bg-red-50 px-1 text-red-600 line-through">{c.old_value ?? "null"}</span> →{" "}
+                      <span className="rounded bg-emerald-50 px-1 font-semibold text-emerald-700">{c.new_value ?? "null"}</span>
                     </div>
                     {c.reason && <p className="mt-1 text-slate-500">Reason: {c.reason}</p>}
                     {c.corrected_by_name && <p className="mt-0.5 text-[10px] text-slate-400">By {c.corrected_by_name}</p>}

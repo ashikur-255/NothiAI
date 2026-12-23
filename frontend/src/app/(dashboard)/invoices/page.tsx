@@ -2,14 +2,22 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Copy, Edit3, RefreshCw, Search } from "lucide-react";
+import { ArrowUpRight, Copy, Edit3, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
 import { invoicesApi } from "@/services/api";
 import type { InvoiceSummary } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
+import { PageHero } from "@/components/ui/page-hero";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatMoney } from "@/utils/format";
+
+const VAL_PILLS = [
+  { value: "", label: "All" },
+  { value: "valid", label: "Valid" },
+  { value: "warnings", label: "Warnings" },
+  { value: "errors", label: "Errors" },
+];
 
 export default function InvoicesPage() {
   const [items, setItems] = useState<InvoiceSummary[]>([]);
@@ -62,18 +70,41 @@ export default function InvoicesPage() {
   }, [initialized, load]);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Extracted Invoices</h1>
-        <p className="text-sm text-slate-500">{total} structured invoice record(s) extracted across all documents.</p>
-      </div>
+    <div className="space-y-6 pb-6">
+      <PageHero
+        badge={
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-xs font-medium text-blue-100">
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-300" />
+            {total.toLocaleString()} Structured Invoice Record{total === 1 ? "" : "s"}
+          </span>
+        }
+        title="Extracted Invoices"
+        description="Inspect extracted header fields, VAT calculations, confidence scores, and review invoices with full manual correction audit trails."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={load}
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+            </Button>
+            <Link href="/validation">
+              <Button size="sm" className="bg-blue-600 text-white hover:bg-blue-500">
+                Validation Queue <ArrowUpRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </>
+        }
+      />
 
       <Card>
         <CardContent className="flex flex-wrap items-center gap-3 p-4">
-          <div className="relative min-w-[220px] flex-1">
+          <div className="relative min-w-[230px] flex-1">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <Input
-              placeholder="Search invoice #, supplier, or customer..."
+              placeholder="Search invoice #, supplier (e.g. Walton, Square), or customer..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -82,18 +113,22 @@ export default function InvoicesPage() {
               className="pl-9"
             />
           </div>
-          <Select
-            value={validationStatus}
-            onChange={(e) => {
-              setValidationStatus(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="">All validation states</option>
-            <option value="valid">Valid</option>
-            <option value="warnings">Warnings</option>
-            <option value="errors">Errors</option>
-          </Select>
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-xs">
+            {VAL_PILLS.map((p) => (
+              <button
+                key={p.label}
+                onClick={() => {
+                  setValidationStatus(p.value);
+                  setPage(1);
+                }}
+                className={`rounded-md px-2.5 py-1 font-medium transition-all ${
+                  validationStatus === p.value ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
           <Select
             value={reviewStatus}
             onChange={(e) => {
@@ -107,7 +142,7 @@ export default function InvoicesPage() {
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
           </Select>
-          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+          <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100">
             <input
               type="checkbox"
               checked={duplicatesOnly}
@@ -118,84 +153,102 @@ export default function InvoicesPage() {
             />
             Duplicates only
           </label>
-          <Button variant="outline" size="sm" onClick={load}>
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          </Button>
         </CardContent>
       </Card>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">{error}</div>
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">{error}</div>
       )}
 
-      <Card>
+      <Card className="overflow-hidden">
         <CardContent className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50/70 text-xs uppercase text-slate-500">
+            <thead className="border-b border-slate-200 bg-slate-50/80 text-xs uppercase text-slate-500">
               <tr>
-                <th className="px-4 py-3">Invoice #</th>
-                <th className="px-4 py-3">Supplier</th>
-                <th className="px-4 py-3">Customer</th>
-                <th className="px-4 py-3">Date</th>
-                <th className="px-4 py-3 text-right">Total</th>
-                <th className="px-4 py-3">Validation</th>
-                <th className="px-4 py-3">Review</th>
-                <th className="px-4 py-3">Source</th>
-                <th className="px-4 py-3 text-right">Action</th>
+                <th className="px-5 py-3.5">Invoice #</th>
+                <th className="px-5 py-3.5">Supplier</th>
+                <th className="px-5 py-3.5">Customer</th>
+                <th className="px-5 py-3.5">Date</th>
+                <th className="px-5 py-3.5 text-right">Total</th>
+                <th className="px-5 py-3.5">Confidence</th>
+                <th className="px-5 py-3.5">Validation</th>
+                <th className="px-5 py-3.5">Review</th>
+                <th className="px-5 py-3.5 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading && items.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-sm text-slate-500">
+                  <td colSpan={9} className="py-14 text-center text-sm text-slate-500">
                     Loading invoices...
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-sm text-slate-500">
+                  <td colSpan={9} className="py-14 text-center text-sm text-slate-500">
                     No extracted invoices match your filters.
                   </td>
                 </tr>
               ) : (
-                items.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-slate-50/80">
-                    <td className="px-4 py-3 font-medium text-slate-900">
-                      <Link href={`/invoices/${inv.id}`} className="hover:text-primary">
-                        {inv.invoice_number || <span className="italic text-slate-400">Missing</span>}
-                      </Link>
-                      {inv.is_duplicate && (
-                        <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-medium text-purple-700">
-                          <Copy className="h-2.5 w-2.5" /> Dup
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-slate-700">{inv.supplier_name || "—"}</td>
-                    <td className="px-4 py-3 text-slate-600">{inv.customer_name || "—"}</td>
-                    <td className="px-4 py-3 text-xs text-slate-600">{inv.invoice_date || "—"}</td>
-                    <td className="px-4 py-3 text-right font-semibold text-slate-900">
-                      {formatMoney(inv.total, inv.currency)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={inv.validation_status} />
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={inv.review_status} />
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-500">
-                      <Link href={`/documents/${inv.document_id}`} className="hover:text-primary hover:underline">
-                        {inv.document_name || `Doc #${inv.document_id}`}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Link href={`/invoices/${inv.id}`}>
-                        <Button size="sm" variant="outline">
-                          <Edit3 className="h-3.5 w-3.5" /> Review
-                        </Button>
-                      </Link>
-                    </td>
-                  </tr>
-                ))
+                items.map((inv) => {
+                  const confPct = inv.overall_confidence != null ? Math.round(inv.overall_confidence * 100) : null;
+                  return (
+                    <tr key={inv.id} className="transition-colors hover:bg-slate-50/80">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-1.5">
+                          <Link href={`/invoices/${inv.id}`} className="font-semibold text-slate-900 hover:text-primary">
+                            {inv.invoice_number || <span className="italic text-slate-400">Missing</span>}
+                          </Link>
+                          {inv.is_duplicate && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-semibold text-purple-700">
+                              <Copy className="h-2.5 w-2.5" /> Dup
+                            </span>
+                          )}
+                        </div>
+                        <Link
+                          href={`/documents/${inv.document_id}`}
+                          className="mt-0.5 block max-w-[180px] truncate text-[11px] text-slate-400 hover:text-primary hover:underline"
+                        >
+                          {inv.document_name || `Doc #${inv.document_id}`}
+                        </Link>
+                      </td>
+                      <td className="px-5 py-3.5 font-medium text-slate-800">{inv.supplier_name || "—"}</td>
+                      <td className="px-5 py-3.5 text-slate-600">{inv.customer_name || "—"}</td>
+                      <td className="px-5 py-3.5 font-mono text-xs text-slate-600">{inv.invoice_date || "—"}</td>
+                      <td className="px-5 py-3.5 text-right font-bold text-slate-900">
+                        {formatMoney(inv.total, inv.currency)}
+                      </td>
+                      <td className="w-28 px-5 py-3.5">
+                        {confPct != null ? (
+                          <div className="space-y-1">
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className={`h-full rounded-full ${confPct >= 80 ? "bg-emerald-500" : confPct >= 60 ? "bg-amber-500" : "bg-red-500"}`}
+                                style={{ width: `${confPct}%` }}
+                              />
+                            </div>
+                            <span className="text-[10px] font-medium text-slate-500">{confPct}%</span>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <StatusBadge status={inv.validation_status} />
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <StatusBadge status={inv.review_status} />
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <Link href={`/invoices/${inv.id}`}>
+                          <Button size="sm" variant="outline" className="h-8 text-xs">
+                            <Edit3 className="h-3.5 w-3.5" /> Review
+                          </Button>
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -204,7 +257,7 @@ export default function InvoicesPage() {
 
       <div className="flex items-center justify-between text-xs text-slate-500">
         <span>
-          Page {page} of {pages} ({total} total)
+          Page <strong>{page}</strong> of <strong>{pages}</strong> ({total} total)
         </span>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>

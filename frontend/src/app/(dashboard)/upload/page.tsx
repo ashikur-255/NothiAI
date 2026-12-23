@@ -2,15 +2,35 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, FileUp, Trash2, UploadCloud, XCircle } from "lucide-react";
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  FileSpreadsheet,
+  FileText,
+  FileUp,
+  Image as ImageIcon,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  UploadCloud,
+  XCircle,
+} from "lucide-react";
 import { documentsApi } from "@/services/api";
 import type { DocumentItem, DocumentUploadResponse } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHero } from "@/components/ui/page-hero";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatBytes, formatDateTime, formatDuration } from "@/utils/format";
 
 const ACCEPTED = ".pdf,.jpg,.jpeg,.png,.tif,.tiff,.xlsx,.xls,.csv";
+
+const FORMAT_BADGE: Record<string, string> = {
+  pdf: "bg-blue-50 text-blue-700 border-blue-200",
+  image: "bg-orange-50 text-orange-700 border-orange-200",
+  excel: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  csv: "bg-violet-50 text-violet-700 border-violet-200",
+};
 
 export default function UploadPage() {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -35,7 +55,6 @@ export default function UploadPage() {
     loadHistory();
   }, [loadHistory]);
 
-  // Poll upload history while any recent document is still processing
   useEffect(() => {
     const active = history.some((d) => ["uploaded", "queued", "processing", "validating"].includes(d.status));
     if (!active) return;
@@ -73,23 +92,39 @@ export default function UploadPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Upload Documents</h1>
-        <p className="text-sm text-slate-500">
-          Upload digital or scanned invoices, receipts, spreadsheets, and CSV ledgers for automated processing.
-        </p>
-      </div>
+    <div className="space-y-6 pb-6">
+      <PageHero
+        badge={
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-0.5 text-xs font-medium text-blue-100">
+            <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
+            SHA-256 Deduplication · Magic-Byte Security · Async OCR Queue
+          </span>
+        }
+        title="Upload Documents"
+        description="Ingest digital PDFs, Mushak-6.3 VAT invoices, scanned receipts, Excel ledgers, and CSV exports for automated AI extraction and validation."
+        actions={
+          <Link href="/documents">
+            <Button
+              size="sm"
+              variant="outline"
+              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            >
+              View All Documents <ArrowUpRight className="h-3.5 w-3.5" />
+            </Button>
+          </Link>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
+        <Card className="overflow-hidden lg:col-span-2">
+          <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-emerald-500" />
           <CardHeader>
-            <CardTitle>Document Dropzone</CardTitle>
+            <CardTitle className="text-base">Multi-File Ingestion Dropzone</CardTitle>
             <CardDescription>
-              Files are verified by content signature (MIME + magic bytes), deduplicated via SHA-256, and queued for async processing.
+              Files are verified by content signature (never by extension alone) and processed asynchronously in batches.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-5">
             <div
               onDragOver={(e) => {
                 e.preventDefault();
@@ -102,15 +137,27 @@ export default function UploadPage() {
                 addFiles(e.dataTransfer.files);
               }}
               onClick={() => inputRef.current?.click()}
-              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-10 text-center transition-colors ${
-                dragging ? "border-primary bg-primary/5" : "border-slate-300 bg-slate-50/50 hover:border-primary/60"
+              className={`group flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-10 text-center transition-all ${
+                dragging
+                  ? "scale-[1.01] border-blue-500 bg-blue-50/70 shadow-inner"
+                  : "border-slate-300 bg-gradient-to-b from-slate-50/80 to-white hover:border-blue-400 hover:bg-blue-50/30"
               }`}
             >
-              <UploadCloud className="mb-3 h-10 w-10 text-primary" />
-              <p className="text-sm font-medium text-slate-900">Drag & drop files here, or click to browse</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Supports PDF, JPG, JPEG, PNG, TIFF, XLSX, XLS, CSV · Multiple files supported
-              </p>
+              <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md transition-transform group-hover:scale-105">
+                <UploadCloud className="h-7 w-7" />
+              </div>
+              <p className="text-sm font-semibold text-slate-900">Drag &amp; drop business documents here, or click to browse</p>
+              <p className="mt-1 text-xs text-slate-500">Batch upload up to 50 files · Max 200 MB per file</p>
+              <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+                {["PDF", "JPG", "PNG", "TIFF", "XLSX", "XLS", "CSV"].map((ext) => (
+                  <span
+                    key={ext}
+                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 shadow-2xs"
+                  >
+                    {ext}
+                  </span>
+                ))}
+              </div>
               <input
                 ref={inputRef}
                 type="file"
@@ -125,23 +172,25 @@ export default function UploadPage() {
             </div>
 
             {selected.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs font-medium text-slate-700">
-                  <span>Selected Files ({selected.length})</span>
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                  <span>Ready to Upload ({selected.length} file{selected.length > 1 ? "s" : ""})</span>
                   <button className="text-slate-500 hover:text-red-600" onClick={() => setSelected([])}>
-                    Clear all
+                    Clear queue
                   </button>
                 </div>
-                <div className="max-h-48 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+                <div className="max-h-52 divide-y divide-slate-200/70 overflow-y-auto rounded-lg border border-slate-200 bg-white">
                   {selected.map((f, idx) => (
-                    <div key={`${f.name}-${idx}`} className="flex items-center justify-between px-3 py-2 text-sm">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <FileUp className="h-4 w-4 shrink-0 text-slate-400" />
+                    <div key={`${f.name}-${idx}`} className="flex items-center justify-between px-3.5 py-2.5 text-sm">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600">
+                          <FileUp className="h-3.5 w-3.5" />
+                        </div>
                         <span className="truncate font-medium text-slate-800">{f.name}</span>
-                        <span className="text-xs text-slate-400">{formatBytes(f.size)}</span>
+                        <span className="shrink-0 text-xs text-slate-400">{formatBytes(f.size)}</span>
                       </div>
                       <button
-                        className="text-slate-400 hover:text-red-600"
+                        className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                         onClick={() => setSelected((prev) => prev.filter((_, i) => i !== idx))}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -149,13 +198,21 @@ export default function UploadPage() {
                     </div>
                   ))}
                 </div>
-                <div className="flex items-center gap-3 pt-1">
-                  <Button onClick={handleUpload} disabled={uploading}>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button
+                    onClick={handleUpload}
+                    disabled={uploading}
+                    className="bg-gradient-to-r from-blue-600 to-indigo-600 shadow-sm hover:from-blue-500 hover:to-indigo-500"
+                  >
+                    <UploadCloud className="h-4 w-4" />
                     {uploading ? `Uploading (${progress}%)...` : `Upload & Process ${selected.length} File(s)`}
                   </Button>
                   {uploading && (
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
-                      <div className="h-full bg-primary transition-all" style={{ width: `${progress}%` }} />
+                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-blue-600 to-emerald-500 transition-all"
+                        style={{ width: `${progress}%` }}
+                      />
                     </div>
                   )}
                 </div>
@@ -163,31 +220,42 @@ export default function UploadPage() {
             )}
 
             {error && (
-              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</div>
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-700">
+                {error}
+              </div>
             )}
 
             {result && (
-              <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-4">
-                <div className="flex flex-wrap items-center gap-4 text-xs font-semibold">
-                  <span className="text-emerald-700">Queued: {result.uploaded}</span>
-                  <span className="text-amber-700">Duplicates: {result.duplicates}</span>
-                  <span className="text-red-700">Rejected: {result.rejected}</span>
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+                <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 py-2 font-semibold text-emerald-700">
+                    Queued: {result.uploaded}
+                  </div>
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 py-2 font-semibold text-amber-800">
+                    Duplicates: {result.duplicates}
+                  </div>
+                  <div className="rounded-lg border border-red-200 bg-red-50 py-2 font-semibold text-red-700">
+                    Rejected: {result.rejected}
+                  </div>
                 </div>
-                <div className="divide-y divide-slate-200/70 text-xs">
+                <div className="divide-y divide-slate-200/70 rounded-lg border border-slate-200 bg-white px-3 text-xs">
                   {result.items.map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between gap-2 py-2">
-                      <div className="flex items-center gap-2">
+                    <div key={idx} className="flex items-center justify-between gap-2 py-2.5">
+                      <div className="flex min-w-0 items-center gap-2">
                         {item.status === "queued" ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                         ) : (
-                          <XCircle className="h-4 w-4 text-amber-600" />
+                          <XCircle className="h-4 w-4 shrink-0 text-amber-600" />
                         )}
-                        <span className="font-medium text-slate-900">{item.filename}</span>
-                        {item.error && <span className="text-slate-500">— {item.error}</span>}
+                        <span className="truncate font-semibold text-slate-900">{item.filename}</span>
+                        {item.error && <span className="truncate text-slate-500">— {item.error}</span>}
                       </div>
                       {item.document && (
-                        <Link href={`/documents/${item.document.id}`} className="font-medium text-primary hover:underline">
-                          View #{item.document.id}
+                        <Link
+                          href={`/documents/${item.document.id}`}
+                          className="shrink-0 font-semibold text-primary hover:underline"
+                        >
+                          Inspect #{item.document.id} →
                         </Link>
                       )}
                     </div>
@@ -198,77 +266,113 @@ export default function UploadPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Supported Formats & Checks</CardTitle>
-            <CardDescription>Security and ingestion guarantees</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs text-slate-600">
-            <div className="rounded-lg bg-slate-50 p-3">
-              <div className="font-semibold text-slate-900">PDF Documents</div>
-              <p className="mt-1">Digital text extraction, table extraction, scanned PDF detection & automatic OCR, multi-page batching.</p>
-            </div>
-            <div className="rounded-lg bg-slate-50 p-3">
-              <div className="font-semibold text-slate-900">Images (JPG, JPEG, PNG, TIFF)</div>
-              <p className="mt-1">Noise reduction, contrast enhancement, deskew, rotation correction, multi-page TIFF OCR.</p>
-            </div>
-            <div className="rounded-lg bg-slate-50 p-3">
-              <div className="font-semibold text-slate-900">Spreadsheets (XLSX, XLS, CSV)</div>
-              <p className="mt-1">Multi-sheet parsing, automatic header & encoding detection, invoice ledger extraction for cross-verification.</p>
-            </div>
-            <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-3 text-blue-900">
-              <div className="font-semibold">Integrity & Deduplication</div>
-              <p className="mt-1">File extensions are never trusted alone. Corrupted, password-locked, or spoofed files are rejected immediately.</p>
-            </div>
-          </CardContent>
-        </Card>
+        {/* Supported Formats Sidebar */}
+        <div className="space-y-4">
+          {[
+            {
+              icon: FileText,
+              accent: "from-blue-600 to-indigo-500",
+              iconBg: "bg-blue-50 text-blue-600",
+              title: "Digital & Scanned PDFs",
+              desc: "Native text & table extraction, automatic OCR for scanned pages, and bounded-memory streaming up to 1,000+ pages.",
+            },
+            {
+              icon: ImageIcon,
+              accent: "from-orange-500 to-amber-500",
+              iconBg: "bg-orange-50 text-orange-600",
+              title: "Receipt & Invoice Images",
+              desc: "JPG, JPEG, PNG & multi-page TIFF with denoising, contrast boosting, deskew, and automatic 90°/180°/270° rotation correction.",
+            },
+            {
+              icon: FileSpreadsheet,
+              accent: "from-emerald-500 to-teal-500",
+              iconBg: "bg-emerald-50 text-emerald-600",
+              title: "Excel & CSV Ledgers",
+              desc: "Multi-sheet XLSX/XLS & UTF-8/delimiter-sniffed CSV parsing for direct PDF-to-Excel cross-document verification.",
+            },
+            {
+              icon: ShieldCheck,
+              accent: "from-violet-600 to-purple-500",
+              iconBg: "bg-violet-50 text-violet-600",
+              title: "Zero-Trust File Security",
+              desc: "Magic-byte MIME validation, corrupted & encrypted PDF detection, SHA-256 deduplication, and randomized storage keys.",
+            },
+          ].map((c) => {
+            const Icon = c.icon;
+            return (
+              <Card key={c.title} className="overflow-hidden">
+                <div className={`h-1 w-full bg-gradient-to-r ${c.accent}`} />
+                <CardContent className="flex items-start gap-3 p-4">
+                  <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${c.iconBg}`}>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">{c.title}</div>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-500">{c.desc}</p>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Upload history */}
-      <Card>
+      {/* Upload History */}
+      <Card className="overflow-hidden">
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
-            <CardTitle>Recent Upload History</CardTitle>
-            <CardDescription>Auto-refreshes while background jobs are active</CardDescription>
+            <CardTitle className="text-base">Recent Upload History</CardTitle>
+            <CardDescription>Live-polls automatically while background OCR &amp; extraction jobs run</CardDescription>
           </div>
           <Link href="/documents" className="text-xs font-medium text-primary hover:underline">
-            View all documents
+            All documents →
           </Link>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent className="overflow-x-auto p-0">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+            <thead className="border-y border-slate-200 bg-slate-50/80 text-xs uppercase text-slate-500">
               <tr>
-                <th className="py-2.5 pr-4">File</th>
-                <th className="py-2.5 pr-4">Type</th>
-                <th className="py-2.5 pr-4">Size</th>
-                <th className="py-2.5 pr-4">Status</th>
-                <th className="py-2.5 pr-4">Processing Time</th>
-                <th className="py-2.5 pr-4">Uploaded</th>
-                <th className="py-2.5 text-right">Action</th>
+                <th className="px-5 py-3">File</th>
+                <th className="px-5 py-3">Format</th>
+                <th className="px-5 py-3">Size</th>
+                <th className="px-5 py-3">Status</th>
+                <th className="px-5 py-3">Processing Time</th>
+                <th className="px-5 py-3">Uploaded</th>
+                <th className="px-5 py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {history.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-xs text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-xs text-slate-400">
                     No uploads yet. Drop a file above to get started.
                   </td>
                 </tr>
               ) : (
                 history.map((d) => (
-                  <tr key={d.id} className="hover:bg-slate-50/80">
-                    <td className="py-2.5 pr-4 font-medium text-slate-900">{d.original_filename}</td>
-                    <td className="py-2.5 pr-4 uppercase text-xs text-slate-600">{d.file_type}</td>
-                    <td className="py-2.5 pr-4 text-xs text-slate-600">{formatBytes(d.file_size)}</td>
-                    <td className="py-2.5 pr-4">
+                  <tr key={d.id} className="transition-colors hover:bg-slate-50/80">
+                    <td className="px-5 py-3 font-medium text-slate-900">{d.original_filename}</td>
+                    <td className="px-5 py-3">
+                      <span
+                        className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          FORMAT_BADGE[d.file_type] || "border-slate-200 bg-slate-50 text-slate-600"
+                        }`}
+                      >
+                        {d.file_type}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3 text-xs text-slate-600">{formatBytes(d.file_size)}</td>
+                    <td className="px-5 py-3">
                       <StatusBadge status={d.status} />
                     </td>
-                    <td className="py-2.5 pr-4 text-xs text-slate-600">{formatDuration(d.processing_time_ms)}</td>
-                    <td className="py-2.5 pr-4 text-xs text-slate-500">{formatDateTime(d.created_at)}</td>
-                    <td className="py-2.5 text-right">
-                      <Link href={`/documents/${d.id}`} className="text-xs font-medium text-primary hover:underline">
-                        Open
+                    <td className="px-5 py-3 text-xs text-slate-600">{formatDuration(d.processing_time_ms)}</td>
+                    <td className="px-5 py-3 text-xs text-slate-500">{formatDateTime(d.created_at)}</td>
+                    <td className="px-5 py-3 text-right">
+                      <Link
+                        href={`/documents/${d.id}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                      >
+                        Open <ArrowUpRight className="h-3 w-3" />
                       </Link>
                     </td>
                   </tr>
