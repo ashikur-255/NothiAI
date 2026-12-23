@@ -164,7 +164,8 @@ export const jobsApi = {
 
 export const analyticsApi = {
   dashboard: () => apiFetch<DashboardSummary>("/analytics/dashboard"),
-  metrics: () => apiFetch<AnalyticsMetrics>("/analytics/metrics"),
+  metrics: (params: { days?: number; file_type?: string } = {}) =>
+    apiFetch<AnalyticsMetrics>(`/analytics/metrics${qs(params)}`),
   system: () => apiFetch<SystemConfigInfo>("/analytics/system"),
   auditLogs: (page = 1, page_size = 30) =>
     apiFetch<PaginatedResponse<AuditLogItem>>(`/analytics/audit-logs${qs({ page, page_size })}`),

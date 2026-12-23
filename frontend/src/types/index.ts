@@ -311,13 +311,51 @@ export interface AnalyticsMetrics {
   total_documents: number;
   succeeded_documents: number;
   failed_documents: number;
+  total_invoices: number;
   avg_processing_time_ms: number | null;
+  median_processing_time_ms: number | null;
   p95_processing_time_ms: number | null;
+  ocr_avg_ms: number | null;
+  ocr_documents_count: number;
   field_extraction_accuracy_pct: number | null;
   evaluated_fields_count: number;
   reviewed_invoices_count: number;
   avg_extraction_confidence_pct: number | null;
-  by_file_type: Array<{ file_type: string; count: number; avg_ms: number | null }>;
+  avg_verification_match_score_pct: number | null;
+  total_verifications: number;
+  financial_volume: Array<{
+    currency: string;
+    total_amount: number;
+    total_tax: number;
+    invoice_count: number;
+  }>;
+  top_suppliers: Array<{
+    supplier_name: string;
+    invoice_count: number;
+    total_amount: number;
+    currency: string;
+    open_issues: number;
+  }>;
+  validation_health: {
+    valid: number;
+    warnings: number;
+    errors: number;
+    open_issues: number;
+    resolved_issues: number;
+  };
+  review_funnel: {
+    approved: number;
+    needs_review: number;
+    pending: number;
+    rejected: number;
+  };
+  daily_trend: Array<{
+    date: string;
+    documents: number;
+    invoices: number;
+    avg_ms: number;
+  }>;
+  by_file_type: Array<{ file_type: string; count: number; avg_ms: number | null; pages_total: number }>;
   by_validation_rule: Array<{ rule_code: string; severity: string; count: number }>;
   by_provider: Array<{ provider: string; count: number }>;
   by_verification_status: Array<{ status: string; count: number }>;

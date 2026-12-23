@@ -43,9 +43,9 @@ export default function LoginPage() {
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-white shadow-md">
             <FileCheck2 className="h-6 w-6" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">NothiAI</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Smart Invoice AI</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Smart Document Intelligence, Financial Validation &amp; Cross-Verification
+            Document Intelligence, Financial Validation &amp; Cross-Verification
           </p>
         </div>
 

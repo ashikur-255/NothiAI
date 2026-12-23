@@ -22,8 +22,13 @@ def dashboard_summary(_user: User = Depends(get_current_user), db: Session = Dep
 
 
 @router.get("/metrics")
-def analytics_metrics(_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return analytics_service.get_analytics_metrics(db)
+def analytics_metrics(
+    days: int | None = Query(default=None, ge=1, le=365),
+    file_type: str | None = Query(default=None),
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return analytics_service.get_analytics_metrics(db, days=days, file_type=file_type)
 
 
 @router.get("/system")

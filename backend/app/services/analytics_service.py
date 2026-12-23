@@ -145,36 +145,46 @@ def get_dashboard_summary(db: Session) -> dict:
     }
 
 
-def get_analytics_metrics(db: Session) -> dict:
+def get_analytics_metrics(db: Session, *, days: int | None = None, file_type: str | None = None) -> dict:
     """Compute real measured system metrics directly from stored records — zero fabricated numbers."""
-    total_docs = db.scalar(select(func.count(Document.id))) or 0
-    succeeded = (
-        db.scalar(
-            select(func.count(Document.id)).where(
-                Document.status.in_([DocumentStatus.COMPLETED.value, DocumentStatus.NEEDS_REVIEW.value])
-            )
-        )
-        or 0
-    )
-    failed = db.scalar(select(func.count(Document.id)).where(Document.status == DocumentStatus.FAILED.value)) or 0
+    import statistics
+    from decimal import Decimal
+
+    since = utcnow() - timedelta(days=days - 1) if days and days > 0 else None
+
+    doc_stmt = select(Document)
+    if since is not None:
+        doc_stmt = doc_stmt.where(Document.created_at >= since)
+    if file_type:
+        doc_stmt = doc_stmt.where(Document.file_type == file_type)
+    docs = list(db.scalars(doc_stmt).all())
+    doc_ids = [d.id for d in docs]
+
+    total_docs = len(docs)
+    succeeded = sum(1 for d in docs if d.status in (DocumentStatus.COMPLETED.value, DocumentStatus.NEEDS_REVIEW.value))
+    failed = sum(1 for d in docs if d.status == DocumentStatus.FAILED.value)
     doc_success_rate = round((succeeded / total_docs) * 100, 2) if total_docs else None
     failure_rate = round((failed / total_docs) * 100, 2) if total_docs else None
 
-    times = [
-        t
-        for t in db.scalars(select(Document.processing_time_ms).where(Document.processing_time_ms.is_not(None))).all()
-        if t is not None
-    ]
+    times = sorted(d.processing_time_ms for d in docs if d.processing_time_ms is not None)
     avg_ms = round(sum(times) / len(times), 1) if times else None
-    p95_ms = sorted(times)[int(0.95 * (len(times) - 1))] if times else None
+    median_ms = round(float(statistics.median(times)), 1) if times else None
+    p95_ms = times[int(0.95 * (len(times) - 1))] if times else None
 
-    # Measured field extraction accuracy on reviewed/approved invoices based on human corrections:
-    # For every reviewed invoice (approved or corrected), 8 core fields are evaluated;
-    # any core field that was NOT corrected by a human counts as correctly extracted.
+    ocr_times = [d.processing_time_ms for d in docs if d.ocr_used and d.processing_time_ms is not None]
+    ocr_avg_ms = round(sum(ocr_times) / len(ocr_times), 1) if ocr_times else None
+    ocr_docs_count = sum(1 for d in docs if d.ocr_used)
+
+    # Invoices scoped to matching documents
+    if doc_ids:
+        invoices = list(db.scalars(select(Invoice).where(Invoice.document_id.in_(doc_ids))).all())
+        issues = list(db.scalars(select(ValidationIssue).where(ValidationIssue.document_id.in_(doc_ids))).all())
+    else:
+        invoices = []
+        issues = []
+
     core_fields = ("invoice_number", "invoice_date", "supplier_name", "customer_name", "subtotal", "tax", "total", "currency")
-    reviewed_invoices = db.scalars(
-        select(Invoice).where(Invoice.reviewed_at.is_not(None))
-    ).all()
+    reviewed_invoices = [i for i in invoices if i.reviewed_at is not None]
     evaluated_fields = 0
     correct_fields = 0
     if reviewed_invoices:
@@ -194,33 +204,137 @@ def get_analytics_metrics(db: Session) -> dict:
                     correct_fields += 1
     field_accuracy_pct = round((correct_fields / evaluated_fields) * 100, 2) if evaluated_fields else None
 
-    # Average extraction confidence across all invoices
-    avg_conf = db.scalar(select(func.avg(Invoice.overall_confidence)).where(Invoice.overall_confidence.is_not(None)))
-    avg_confidence_pct = round(float(avg_conf) * 100, 2) if avg_conf is not None else None
+    confs = [float(i.overall_confidence) for i in invoices if i.overall_confidence is not None]
+    avg_confidence_pct = round((sum(confs) / len(confs)) * 100, 2) if confs else None
 
+    # Breakdown by file type
+    ft_groups: dict[str, dict] = defaultdict(lambda: {"count": 0, "times": [], "pages": 0})
+    for d in docs:
+        g = ft_groups[d.file_type]
+        g["count"] += 1
+        g["pages"] += d.page_count or 0
+        if d.processing_time_ms is not None:
+            g["times"].append(d.processing_time_ms)
     by_file_type = [
-        {"file_type": ft, "count": cnt, "avg_ms": round(float(avg_t), 1) if avg_t is not None else None}
-        for ft, cnt, avg_t in db.execute(
-            select(Document.file_type, func.count(Document.id), func.avg(Document.processing_time_ms)).group_by(Document.file_type)
-        ).all()
+        {
+            "file_type": ft,
+            "count": g["count"],
+            "avg_ms": round(sum(g["times"]) / len(g["times"]), 1) if g["times"] else None,
+            "pages_total": g["pages"],
+        }
+        for ft, g in sorted(ft_groups.items(), key=lambda kv: -kv[1]["count"])
     ]
+
+    # Validation rule frequencies & health summary
+    rule_counts: dict[tuple[str, str], int] = defaultdict(int)
+    for iss in issues:
+        rule_counts[(iss.rule_code, iss.severity)] += 1
     by_validation_rule = [
         {"rule_code": code, "severity": sev, "count": cnt}
-        for code, sev, cnt in db.execute(
-            select(ValidationIssue.rule_code, ValidationIssue.severity, func.count(ValidationIssue.id))
-            .group_by(ValidationIssue.rule_code, ValidationIssue.severity)
-            .order_by(func.count(ValidationIssue.id).desc())
-            .limit(12)
-        ).all()
+        for (code, sev), cnt in sorted(rule_counts.items(), key=lambda kv: -kv[1])[:12]
     ]
-    by_provider = [
-        {"provider": prov or "unknown", "count": cnt}
-        for prov, cnt in db.execute(select(Invoice.extraction_provider, func.count(Invoice.id)).group_by(Invoice.extraction_provider)).all()
+
+    validation_health = {
+        "valid": sum(1 for i in invoices if i.validation_status == "valid"),
+        "warnings": sum(1 for i in invoices if i.validation_status == "warnings"),
+        "errors": sum(1 for i in invoices if i.validation_status == "errors"),
+        "open_issues": sum(1 for iss in issues if iss.status == IssueStatus.OPEN.value),
+        "resolved_issues": sum(1 for iss in issues if iss.status == IssueStatus.RESOLVED.value),
+    }
+    review_funnel = {
+        "approved": sum(1 for i in invoices if i.review_status == InvoiceReviewStatus.APPROVED.value),
+        "needs_review": sum(1 for i in invoices if i.review_status == InvoiceReviewStatus.NEEDS_REVIEW.value),
+        "pending": sum(1 for i in invoices if i.review_status == InvoiceReviewStatus.PENDING.value),
+        "rejected": sum(1 for i in invoices if i.review_status == InvoiceReviewStatus.REJECTED.value),
+    }
+
+    # Financial volume by currency & top suppliers (avoid double-counting spreadsheet mirror rows if document invoices exist? Report all persisted invoices clearly)
+    curr_totals: dict[str, dict] = defaultdict(lambda: {"total": Decimal(0), "tax": Decimal(0), "count": 0})
+    supplier_stats: dict[str, dict] = defaultdict(lambda: {"count": 0, "total": Decimal(0), "currency": None, "inv_ids": set()})
+    open_errors_by_inv: dict[int, int] = defaultdict(int)
+    for iss in issues:
+        if iss.status == IssueStatus.OPEN.value:
+            open_errors_by_inv[iss.invoice_id] += 1
+
+    for inv in invoices:
+        cur = (inv.currency or "BDT").upper()
+        curr_totals[cur]["count"] += 1
+        if inv.total is not None:
+            curr_totals[cur]["total"] += inv.total
+        if inv.tax is not None:
+            curr_totals[cur]["tax"] += inv.tax
+        if inv.supplier_name:
+            sg = supplier_stats[inv.supplier_name]
+            sg["count"] += 1
+            sg["inv_ids"].add(inv.id)
+            sg["currency"] = sg["currency"] or cur
+            if inv.total is not None:
+                sg["total"] += inv.total
+
+    financial_volume = [
+        {
+            "currency": cur,
+            "total_amount": float(v["total"]),
+            "total_tax": float(v["tax"]),
+            "invoice_count": v["count"],
+        }
+        for cur, v in sorted(curr_totals.items(), key=lambda kv: -kv[1]["total"])
     ]
-    by_verification_status = [
-        {"status": st, "count": cnt}
-        for st, cnt in db.execute(select(CrossVerification.status, func.count(CrossVerification.id)).group_by(CrossVerification.status)).all()
+    top_suppliers = [
+        {
+            "supplier_name": name,
+            "invoice_count": sg["count"],
+            "total_amount": float(sg["total"]),
+            "currency": sg["currency"] or "BDT",
+            "open_issues": sum(open_errors_by_inv[iid] for iid in sg["inv_ids"]),
+        }
+        for name, sg in sorted(supplier_stats.items(), key=lambda kv: -kv[1]["total"])[:8]
     ]
+
+    # Extraction providers
+    prov_counts: dict[str, int] = defaultdict(int)
+    for inv in invoices:
+        prov_counts[inv.extraction_provider or "unknown"] += 1
+    by_provider = [{"provider": p, "count": c} for p, c in sorted(prov_counts.items(), key=lambda kv: -kv[1])]
+
+    # Cross-verifications
+    cv_stmt = select(CrossVerification)
+    if since is not None:
+        cv_stmt = cv_stmt.where(CrossVerification.created_at >= since)
+    cvs = list(db.scalars(cv_stmt).all())
+    cv_counts: dict[str, int] = defaultdict(int)
+    cv_scores = []
+    for cv in cvs:
+        cv_counts[cv.status] += 1
+        if cv.match_score is not None:
+            cv_scores.append(float(cv.match_score))
+    by_verification_status = [{"status": st, "count": cnt} for st, cnt in sorted(cv_counts.items(), key=lambda kv: -kv[1])]
+    avg_verification_score = round(sum(cv_scores) / len(cv_scores), 1) if cv_scores else None
+
+    # Daily trend (last N days, default 14)
+    span = min(days or 14, 30)
+    trend_start = utcnow() - timedelta(days=span - 1)
+    day_buckets: dict[str, dict] = defaultdict(lambda: {"documents": 0, "invoices": 0, "times": []})
+    for d in docs:
+        day = d.created_at.strftime("%Y-%m-%d")
+        day_buckets[day]["documents"] += 1
+        if d.processing_time_ms is not None:
+            day_buckets[day]["times"].append(d.processing_time_ms)
+    for inv in invoices:
+        day = inv.created_at.strftime("%Y-%m-%d")
+        day_buckets[day]["invoices"] += 1
+    daily_trend = []
+    for offset in range(span):
+        day = (trend_start + timedelta(days=offset)).strftime("%Y-%m-%d")
+        b = day_buckets[day]
+        daily_trend.append(
+            {
+                "date": day,
+                "documents": b["documents"],
+                "invoices": b["invoices"],
+                "avg_ms": round(sum(b["times"]) / len(b["times"]), 1) if b["times"] else 0,
+            }
+        )
 
     return {
         "document_success_rate_pct": doc_success_rate,
@@ -228,12 +342,23 @@ def get_analytics_metrics(db: Session) -> dict:
         "total_documents": total_docs,
         "succeeded_documents": succeeded,
         "failed_documents": failed,
+        "total_invoices": len(invoices),
         "avg_processing_time_ms": avg_ms,
+        "median_processing_time_ms": median_ms,
         "p95_processing_time_ms": p95_ms,
+        "ocr_avg_ms": ocr_avg_ms,
+        "ocr_documents_count": ocr_docs_count,
         "field_extraction_accuracy_pct": field_accuracy_pct,
         "evaluated_fields_count": evaluated_fields,
         "reviewed_invoices_count": len(reviewed_invoices),
         "avg_extraction_confidence_pct": avg_confidence_pct,
+        "avg_verification_match_score_pct": avg_verification_score,
+        "total_verifications": len(cvs),
+        "financial_volume": financial_volume,
+        "top_suppliers": top_suppliers,
+        "validation_health": validation_health,
+        "review_funnel": review_funnel,
+        "daily_trend": daily_trend,
         "by_file_type": by_file_type,
         "by_validation_rule": by_validation_rule,
         "by_provider": by_provider,

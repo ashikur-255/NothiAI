@@ -75,8 +75,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <FileCheck2 className="h-4 w-4" />
             </div>
             <div className="leading-tight">
-              <div className="text-sm font-bold text-slate-900">NothiAI</div>
-              <div className="text-[11px] text-slate-500">Smart Nothi & Invoice AI</div>
+              <div className="text-sm font-bold text-slate-900">Smart Invoice AI</div>
+              <div className="text-[11px] text-slate-500">Document Intelligence</div>
             </div>
           </Link>
           <button
