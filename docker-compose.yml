@@ -1,25 +1,25 @@
 services:
   postgres:
     image: pgvector/pgvector:pg16
-    container_name: docintel-postgres
+    container_name: nothiai-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-docintel}
+      POSTGRES_USER: ${POSTGRES_USER:-nothiai}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-docintel}
+      POSTGRES_DB: ${POSTGRES_DB:-nothiai}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-docintel} -d ${POSTGRES_DB:-docintel}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nothiai} -d ${POSTGRES_DB:-nothiai}"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   redis:
     image: redis:7-alpine
-    container_name: docintel-redis
+    container_name: nothiai-redis
     restart: unless-stopped
     ports:
       - "127.0.0.1:6379:6379"
@@ -33,7 +33,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: docintel-backend
+    container_name: nothiai-backend
     restart: unless-stopped
     depends_on:
       postgres:
@@ -41,9 +41,11 @@ services:
       redis:
         condition: service_healthy
     environment:
+      APP_NAME: NothiAI
       ENVIRONMENT: production
       SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY (>=32 chars) in .env}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-docintel}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-docintel}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nothiai}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nothiai}
+      USE_PGVECTOR: auto
       REDIS_URL: redis://redis:6379/0
       TASK_BACKEND: celery
       AUTO_CREATE_TABLES: "false"
@@ -72,7 +74,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: docintel-worker
+    container_name: nothiai-worker
     restart: unless-stopped
     depends_on:
       postgres:
@@ -82,9 +84,11 @@ services:
       backend:
         condition: service_healthy
     environment:
+      APP_NAME: NothiAI
       ENVIRONMENT: production
       SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY (>=32 chars) in .env}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-docintel}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-docintel}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nothiai}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-nothiai}
+      USE_PGVECTOR: auto
       REDIS_URL: redis://redis:6379/0
       TASK_BACKEND: celery
       AUTO_CREATE_TABLES: "false"
@@ -109,7 +113,7 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
-    container_name: docintel-frontend
+    container_name: nothiai-frontend
     restart: unless-stopped
     depends_on:
       backend:

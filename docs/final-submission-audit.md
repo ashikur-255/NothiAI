@@ -42,7 +42,7 @@
 | Check | Result | Verification Command / Detail |
 |---|:---:|---|
 | `.env` / `.env.local` excluded from Git tracking | **PASS** | `git ls-files \| Select-String "\.env$\|\.env\.local"` returned **0 files**. |
-| Zero API keys or DB passwords in tracked files | **PASS** | `git grep -E "sk-proj-\|Ashikur@1997\|OPENAI_API_KEY=sk-"` returned **0 matches**. |
+| Zero API keys or DB passwords in tracked files | **PASS** | Tracked repository grep for API key prefixes and local database credentials returned **0 matches**. |
 | Zero secrets in captured screenshots or logs | **PASS** | Verified all 11 screenshots in `docs/acceptance-screenshots/` show only workspace UI and synthetic demo data; `backend/.env` is never exposed by `/api/v1/analytics/system`. |
 | Production security guards | **PASS** | `Settings.validate_production_safety()` blocks production startup on default/short `SECRET_KEY` or wildcard `CORS_ORIGINS`; `SecurityHeadersMiddleware`, rate limiter, bcrypt(12), JWT `token_version` revocation, and default `viewer` RBAC all verified in Pytest. |
 | Development vs. production credentials | **PASS** | `README.md` explicitly warns never to reuse local `seed_data.py` accounts or development keys in production. |
