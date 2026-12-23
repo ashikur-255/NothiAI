@@ -114,6 +114,18 @@ def test_llm_rate_limit_timeout_retry_and_fallback(monkeypatch):
         bad_client.generate_json("sys", "usr")
     assert calls_401["n"] == 1
 
+    # Non-retryable 429 insufficient_quota must fail fast without retry backoff
+    calls_quota = {"n": 0}
+
+    def quota_fail(_req: httpx.Request) -> httpx.Response:
+        calls_quota["n"] += 1
+        return httpx.Response(429, text='{"error":{"type":"insufficient_quota","code":"credit_balance_exhausted"}}')
+
+    quota_client = OpenAIClient(api_key="sk-empty", transport=httpx.MockTransport(quota_fail))
+    with pytest.raises(ExtractionError):
+        quota_client.generate_json("sys", "usr")
+    assert calls_quota["n"] == 1
+
     engine = ExtractionEngine(llm_client=bad_client)
     seg = DocumentSegment(page_start=1, page_end=1, pages=[SegmentPage(page_number=1, text=SAMPLE_INVOICE_TEXT)])
     ext = engine.extract_segment(seg, document_name="fallback.pdf")

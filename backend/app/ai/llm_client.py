@@ -59,7 +59,8 @@ class LLMClient(ABC):
                 except httpx.HTTPStatusError as exc:
                     status = exc.response.status_code
                     body = redact(exc.response.text[:300])
-                    if status in (408, 409, 429) or status >= 500:
+                    is_quota = status == 429 and ("insufficient_quota" in body or "credit_balance_exhausted" in body)
+                    if (status in (408, 409, 429) and not is_quota) or status >= 500:
                         if status == 429:
                             ra = exc.response.headers.get("retry-after")
                             if ra and ra.isdigit():
