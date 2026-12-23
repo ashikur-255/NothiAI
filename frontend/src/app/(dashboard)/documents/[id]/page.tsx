@@ -76,6 +76,7 @@ export default function DocumentDetailPage() {
   const [fullscreen, setFullscreen] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [reprocessing, setReprocessing] = useState(false);
   const [exportingId, setExportingId] = useState<number | null>(null);
   const [editingInvoiceId, setEditingInvoiceId] = useState<number | null>(null);
   const [showOriginalMap, setShowOriginalMap] = useState<Record<number, boolean>>({});
@@ -145,14 +146,55 @@ export default function DocumentDetailPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [fullscreen]);
 
+  const isActiveProcessing =
+    reprocessing ||
+    ["uploaded", "queued", "processing", "validating"].includes(doc?.status || "") ||
+    ["queued", "processing", "validating"].includes(status?.job_status || "");
+
+  // Poll automatically whenever the document or reprocess job is actively running so stale invoice IDs are replaced immediately
+  useEffect(() => {
+    if (!isActiveProcessing || !docId) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const st = await documentsApi.status(docId);
+        if (cancelled) return;
+        setStatus(st);
+        if (!["uploaded", "queued", "processing", "validating"].includes(st.status) &&
+            !["queued", "processing", "validating"].includes(st.job_status || "")) {
+          setReprocessing(false);
+          setEditingInvoiceId(null);
+          await load();
+          setSaveNotice("Document processing finished — displaying the latest extracted invoice data.");
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    };
+    const timer = setInterval(poll, 1200);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isActiveProcessing, docId, load]);
+
   async function handleReprocess() {
     setSaveNotice(null);
+    setError(null);
+    setEditingInvoiceId(null);
+    setReprocessing(true);
     try {
       await documentsApi.reprocess(docId);
-      setEditingInvoiceId(null);
-      await load();
-      setSaveNotice("Document reprocessed from the original immutable source file.");
+      const st = await documentsApi.status(docId);
+      setStatus(st);
+      if (!["uploaded", "queued", "processing", "validating"].includes(st.status) &&
+          !["queued", "processing", "validating"].includes(st.job_status || "")) {
+        setReprocessing(false);
+        await load();
+        setSaveNotice("Document reprocessed from the original immutable source file.");
+      }
     } catch (err) {
+      setReprocessing(false);
       setError(err instanceof Error ? err.message : "Reprocess failed");
     }
   }
@@ -461,10 +503,12 @@ export default function DocumentDetailPage() {
               <Button
                 variant="outline"
                 size="sm"
+                disabled={isActiveProcessing}
                 onClick={handleReprocess}
                 className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
               >
-                <RefreshCw className="h-3.5 w-3.5" /> Reprocess
+                <RefreshCw className={`h-3.5 w-3.5 ${isActiveProcessing ? "animate-spin" : ""}`} />{" "}
+                {isActiveProcessing ? "Reprocessing..." : "Reprocess"}
               </Button>
             )}
             {perms.deleteDocuments && (
@@ -481,6 +525,15 @@ export default function DocumentDetailPage() {
         }
       />
 
+      {isActiveProcessing && (
+        <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-medium text-blue-800">
+          <div className="h-4 w-4 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
+          <span>
+            Reprocessing document from the original immutable source ({status?.progress ?? 10}% ·{" "}
+            {status?.current_step || "Running OCR & extraction"})… Editing is paused until the latest invoice records are ready.
+          </span>
+        </div>
+      )}
       {saveNotice && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
           {saveNotice}
@@ -661,6 +714,7 @@ export default function DocumentDetailPage() {
                       {perms.editInvoices ? (
                         <Button
                           size="sm"
+                          disabled={isActiveProcessing}
                           variant={isEditing ? "outline" : "default"}
                           onClick={() => setEditingInvoiceId(isEditing ? null : inv.id)}
                           className={
@@ -703,6 +757,10 @@ export default function DocumentDetailPage() {
                         compact
                         onSaved={handleInvoiceSaved}
                         onCancel={() => setEditingInvoiceId(null)}
+                        onStaleInvoice={() => {
+                          setEditingInvoiceId(null);
+                          load();
+                        }}
                       />
                     ) : (
                       <>

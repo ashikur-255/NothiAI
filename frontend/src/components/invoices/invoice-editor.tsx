@@ -33,6 +33,7 @@ interface InvoiceEditorProps {
   compact?: boolean;
   onSaved: (updated: InvoiceDetail) => void;
   onCancel?: () => void;
+  onStaleInvoice?: () => void;
 }
 
 interface FormState {
@@ -87,6 +88,7 @@ export function InvoiceEditor({
   compact = false,
   onSaved,
   onCancel,
+  onStaleInvoice,
 }: InvoiceEditorProps) {
   const [form, setForm] = useState<FormState>(() => buildInitialForm(invoice));
   const [lineItems, setLineItems] = useState<LineItem[]>(() => buildInitialLines(invoice));
@@ -324,7 +326,13 @@ export function InvoiceEditor({
       setNotice("Corrections saved to PostgreSQL and financial validation re-executed.");
       onSaved(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save corrections");
+      const msg = err instanceof Error ? err.message : "Failed to save corrections";
+      if (msg.toLowerCase().includes("invoice not found") && onStaleInvoice) {
+        setError("This invoice was replaced by a recent reprocess run. Reloading the latest extracted invoice...");
+        onStaleInvoice();
+      } else {
+        setError(msg);
+      }
     } finally {
       setSaving(false);
       submittingRef.current = false;
@@ -467,6 +475,7 @@ export function InvoiceEditor({
                 {uncertain && <span className="font-semibold text-amber-700">Uncertain</span>}
               </div>
               <Input
+                aria-label={label}
                 type={type}
                 disabled={!canEdit}
                 value={form[key]}
@@ -502,6 +511,7 @@ export function InvoiceEditor({
             )}
           </div>
           <Input
+            aria-label="Subtotal"
             type="text"
             inputMode="decimal"
             disabled={!canEdit}
@@ -547,6 +557,7 @@ export function InvoiceEditor({
           >
             <label className="text-[11px] font-semibold text-slate-700">{label}</label>
             <Input
+              aria-label={label}
               type="text"
               inputMode="decimal"
               disabled={!canEdit}
@@ -582,6 +593,7 @@ export function InvoiceEditor({
             )}
           </div>
           <Input
+            aria-label="Grand Total"
             type="text"
             inputMode="decimal"
             disabled={!canEdit}
@@ -634,6 +646,7 @@ export function InvoiceEditor({
         <div className="space-y-1 rounded-xl border border-slate-200/80 bg-slate-50/50 p-2.5">
           <label className="text-[11px] font-semibold text-slate-700">Correction Reason (Audit Note)</label>
           <Input
+            aria-label="Correction Reason (Audit Note)"
             disabled={!canEdit}
             placeholder="e.g. Verified against original scanned invoice"
             value={form.reason}
