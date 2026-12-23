@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     )
 
     # --- General ---
-    APP_NAME: str = "Smart Invoice AI"
+    APP_NAME: str = "NothiAI"
     ENVIRONMENT: Literal["development", "test", "production"] = "development"
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"

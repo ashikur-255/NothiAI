@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, FileCheck2, GitCompare, Lock, Mail, ScanLine, ShieldCheck, Sparkles, User as UserIcon } from "lucide-react";
+import { CheckCircle2, GitCompare, Lock, Mail, ScanLine, ShieldCheck, Sparkles, User as UserIcon } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -61,13 +61,14 @@ export default function LoginPage() {
         <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-blue-600/20 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 left-10 h-80 w-80 rounded-full bg-emerald-500/15 blur-3xl" />
 
-        <div className="relative flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 shadow-lg">
-            <FileCheck2 className="h-5 w-5 text-white" />
-          </div>
-          <div>
-            <div className="text-lg font-bold tracking-tight">Smart Invoice AI</div>
-            <div className="text-xs text-slate-400">Enterprise Document Intelligence</div>
+        <div className="relative">
+          <div className="inline-flex items-center rounded-2xl bg-white px-4 py-2.5 shadow-lg shadow-black/25 ring-1 ring-white/20">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/nothiai-logo.png"
+              alt="NothiAI — Smarter Documents. Faster Decisions."
+              className="h-10 w-auto object-contain"
+            />
           </div>
         </div>
 
@@ -120,11 +121,12 @@ export default function LoginPage() {
       <div className="flex items-center justify-center bg-slate-50 p-6 sm:p-10">
         <div className="w-full max-w-md space-y-6">
           <div className="flex flex-col items-center text-center lg:hidden">
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md">
-              <FileCheck2 className="h-6 w-6" />
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Smart Invoice AI</h1>
-            <p className="mt-1 text-sm text-slate-500">Document Intelligence, Financial Validation &amp; Cross-Verification</p>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/nothiai-logo.png"
+              alt="NothiAI — Smarter Documents. Faster Decisions."
+              className="mb-2 h-12 w-auto object-contain"
+            />
           </div>
 
           <Card className="overflow-hidden border-slate-200/80 shadow-xl shadow-slate-200/50">
@@ -233,7 +235,7 @@ export default function LoginPage() {
                   className="h-10 w-full bg-gradient-to-r from-blue-600 to-indigo-600 font-semibold shadow-sm hover:from-blue-500 hover:to-indigo-500"
                   disabled={submitting}
                 >
-                  {submitting ? "Authenticating..." : mode === "login" ? "Sign in to Workspace" : "Create Account"}
+                  {submitting ? "Authenticating..." : mode === "login" ? "Sign in to NothiAI" : "Create Account"}
                 </Button>
               </form>
             </CardContent>

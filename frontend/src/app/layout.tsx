@@ -3,8 +3,8 @@ import { AuthProvider } from "@/hooks/use-auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Smart Invoice AI — Document Intelligence Platform",
-  description: "Enterprise AI Document Processing, OCR, Financial Validation & Cross-Document Verification",
+  title: "NothiAI — Smarter Documents. Faster Decisions.",
+  description: "NothiAI — Enterprise AI Document Intelligence, OCR, Financial Validation & Cross-Document Verification",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

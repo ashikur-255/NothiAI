@@ -7,7 +7,6 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
-  FileCheck2,
   FileSpreadsheet,
   Files,
   GitCompare,
@@ -72,7 +71,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm text-slate-600 shadow-sm">
           <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          Loading Smart Invoice AI...
+          Loading NothiAI...
         </div>
       </div>
     );
@@ -102,15 +101,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-5">
-          <Link href="/dashboard" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm ring-1 ring-blue-500/20">
-              <FileCheck2 className="h-4 w-4" />
-            </div>
-            <div className="leading-tight">
-              <div className="text-sm font-bold tracking-tight text-slate-900">Smart Invoice AI</div>
-              <div className="text-[11px] font-medium text-slate-500">Document Intelligence</div>
-            </div>
+        <div className="flex h-16 items-center justify-between border-b border-slate-200/80 px-4">
+          <Link href="/dashboard" className="flex items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/nothiai-logo.png"
+              alt="NothiAI — Smarter Documents. Faster Decisions."
+              className="h-10 w-auto max-w-[185px] object-contain"
+            />
           </Link>
           <button
             className="rounded-md p-1 text-slate-500 hover:bg-slate-100 lg:hidden"

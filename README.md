@@ -1,4 +1,4 @@
-# Smart Invoice AI — Document Intelligence Platform
+# NothiAI — Smarter Documents. Faster Decisions.
 
 An enterprise full-stack document processing platform tailored for Bangladeshi and global enterprises that ingests business and financial documents (digital PDFs / Mushak-6.3 VAT invoices, scanned PDFs, JPG/PNG/TIFF images, multi-sheet Excel workbooks, and CSV files), extracts structured invoice data via OCR and AI, validates financial calculations deterministically, reconciles records across PDF-to-PDF and PDF-to-Excel documents, persists normalized records with full audit trails, and powers unified keyword + semantic search through a modern Next.js SaaS dashboard and FastAPI REST API.
 
