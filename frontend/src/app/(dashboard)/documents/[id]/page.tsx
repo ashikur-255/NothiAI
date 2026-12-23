@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -20,11 +20,14 @@ import {
   RefreshCw,
   RotateCw,
   ScanLine,
+  Trash2,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
 import { apiFetchBlobUrl } from "@/lib/api";
+import { getPermissions } from "@/lib/permissions";
 import { documentsApi } from "@/services/api";
 import type { DocumentItem, DocumentPage, DocumentStatus, InvoiceDetail, ProcessingJob } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -34,6 +37,9 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { formatBytes, formatDateTime, formatDuration, formatMoney } from "@/utils/format";
 
 export default function DocumentDetailPage() {
+  const { user } = useAuth();
+  const perms = getPermissions(user?.role);
+  const router = useRouter();
   const params = useParams();
   const docId = Number(params.id);
 
@@ -121,6 +127,17 @@ export default function DocumentDetailPage() {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Reprocess failed");
+    }
+  }
+
+  async function handleDelete() {
+    if (!doc) return;
+    if (!confirm(`Permanently delete "${doc.original_filename}" and all extracted invoices?`)) return;
+    try {
+      await documentsApi.delete(doc.id);
+      router.replace("/documents");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Delete failed");
     }
   }
 
@@ -376,14 +393,26 @@ export default function DocumentDetailPage() {
             >
               <Download className="h-3.5 w-3.5" /> Download
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleReprocess}
-              className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Reprocess
-            </Button>
+            {perms.reprocessDocuments && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleReprocess}
+                className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Reprocess
+              </Button>
+            )}
+            {perms.deleteDocuments && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleDelete}
+                className="border-red-400/40 bg-red-500/20 text-red-100 hover:bg-red-500/35 hover:text-white"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </Button>
+            )}
           </>
         }
       />
@@ -495,7 +524,15 @@ export default function DocumentDetailPage() {
                   </div>
                   <Link href={`/invoices/${inv.id}`}>
                     <Button size="sm" className="shrink-0 bg-gradient-to-r from-blue-600 to-indigo-600 shadow-xs">
-                      <Edit3 className="h-3.5 w-3.5" /> Review &amp; Edit
+                      {perms.editInvoices ? (
+                        <>
+                          <Edit3 className="h-3.5 w-3.5" /> Review &amp; Edit
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3.5 w-3.5" /> Inspect
+                        </>
+                      )}
                     </Button>
                   </Link>
                 </CardHeader>

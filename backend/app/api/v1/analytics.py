@@ -32,7 +32,7 @@ def analytics_metrics(
 
 
 @router.get("/system")
-def system_info(_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def system_info(_user: User = Depends(require_roles(*MANAGER_ROLES)), db: Session = Depends(get_db)):
     return analytics_service.get_system_config_info(db)
 
 

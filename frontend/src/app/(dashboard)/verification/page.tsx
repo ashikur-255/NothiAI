@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ArrowRight, GitCompare, Play, Sparkles } from "lucide-react";
+import { ArrowRight, GitCompare, Lock, Play, Sparkles, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { getPermissions, ROLE_LABELS } from "@/lib/permissions";
 import { documentsApi, verificationsApi } from "@/services/api";
 import type { DocumentItem, VerificationReport } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,8 @@ import { formatDateTime } from "@/utils/format";
 
 export default function VerificationPage() {
   const { user } = useAuth();
-  const canWrite = user?.role !== "viewer";
+  const perms = getPermissions(user?.role);
+  const canRun = perms.runVerifications;
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [reports, setReports] = useState<VerificationReport[]>([]);
   const [active, setActive] = useState<VerificationReport | null>(null);
@@ -65,6 +67,19 @@ export default function VerificationPage() {
     }
   }
 
+  async function handleDeleteReport(id: number) {
+    if (!confirm(`Permanently delete Verification Report #${id}?`)) return;
+    setError(null);
+    try {
+      await verificationsApi.delete(id);
+      const vRes = await verificationsApi.list({ page: 1, page_size: 30 });
+      setReports(vRes.items);
+      setActive(vRes.items[0] || null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete verification report");
+    }
+  }
+
   return (
     <div className="space-y-6 pb-6">
       <PageHero
@@ -79,68 +94,78 @@ export default function VerificationPage() {
       />
 
       {/* Comparison Launcher */}
-      <Card className="overflow-hidden">
-        <div className="h-1 w-full bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-500" />
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <GitCompare className="h-4 w-4 text-primary" />
-            Run New Document Comparison
-          </CardTitle>
-          <CardDescription>Choose any two processed documents to generate a field-by-field reconciliation report.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">Source Document (e.g. PDF Invoice)</label>
-              <Select className="w-full" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
-                <option value="">Select source...</option>
-                {docs.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    #{d.id} · {d.original_filename} ({d.file_type.toUpperCase()})
-                  </option>
-                ))}
-              </Select>
+      {canRun ? (
+        <Card className="overflow-hidden">
+          <div className="h-1 w-full bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-500" />
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <GitCompare className="h-4 w-4 text-primary" />
+              Run New Document Comparison
+            </CardTitle>
+            <CardDescription>Choose any two processed documents to generate a field-by-field reconciliation report.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">Source Document (e.g. PDF Invoice)</label>
+                <Select className="w-full" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
+                  <option value="">Select source...</option>
+                  {docs.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      #{d.id} · {d.original_filename} ({d.file_type.toUpperCase()})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">Target Document (PDF / Excel / CSV)</label>
+                <Select className="w-full" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+                  <option value="">Select target...</option>
+                  {docs.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      #{d.id} · {d.original_filename} ({d.file_type.toUpperCase()})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700">Comparison Mode</label>
+                <Select
+                  className="w-full"
+                  value={vType}
+                  onChange={(e) => setVType(e.target.value as "auto" | "pdf_to_pdf" | "pdf_to_excel")}
+                >
+                  <option value="auto">Auto-detect</option>
+                  <option value="pdf_to_pdf">PDF to PDF</option>
+                  <option value="pdf_to_excel">PDF to Excel / CSV</option>
+                </Select>
+              </div>
+              <div className="flex items-end">
+                <Button
+                  className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 shadow-sm hover:from-blue-500 hover:to-indigo-500"
+                  onClick={handleCompare}
+                  disabled={running}
+                >
+                  <Play className="h-4 w-4" /> {running ? "Comparing..." : "Compare Documents"}
+                </Button>
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">Target Document (PDF / Excel / CSV)</label>
-              <Select className="w-full" value={targetId} onChange={(e) => setTargetId(e.target.value)}>
-                <option value="">Select target...</option>
-                {docs.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    #{d.id} · {d.original_filename} ({d.file_type.toUpperCase()})
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-700">Comparison Mode</label>
-              <Select
-                className="w-full"
-                value={vType}
-                onChange={(e) => setVType(e.target.value as "auto" | "pdf_to_pdf" | "pdf_to_excel")}
-              >
-                <option value="auto">Auto-detect</option>
-                <option value="pdf_to_pdf">PDF to PDF</option>
-                <option value="pdf_to_excel">PDF to Excel / CSV</option>
-              </Select>
-            </div>
-            <div className="flex items-end">
-              <Button
-                className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 shadow-sm hover:from-blue-500 hover:to-indigo-500"
-                onClick={handleCompare}
-                disabled={running || !canWrite}
-              >
-                <Play className="h-4 w-4" /> {running ? "Comparing..." : "Compare Documents"}
-              </Button>
-            </div>
-          </div>
-          {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
-              {error}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            {error && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+                {error}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="flex items-center gap-3 rounded-xl border border-amber-200/80 bg-amber-50/60 px-4 py-3 text-xs text-amber-900">
+          <Lock className="h-4 w-4 shrink-0 text-amber-700" />
+          <span>
+            <strong>Read-Only View ({ROLE_LABELS[user?.role || "viewer"]}):</strong> Running new cross-document verifications is
+            restricted to <strong>Finance Manager</strong> and <strong>Admin</strong> roles. You can inspect saved reports below.
+          </span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-4">
         {/* Past reports sidebar */}
@@ -155,7 +180,20 @@ export default function VerificationPage() {
             ) : (
               reports.map((r) => {
                 const selected = active?.id === r.id;
-                return (
+                async function handleDeleteReport(id: number) {
+    if (!confirm(`Permanently delete Verification Report #${id}?`)) return;
+    setError(null);
+    try {
+      await verificationsApi.delete(id);
+      const vRes = await verificationsApi.list({ page: 1, page_size: 30 });
+      setReports(vRes.items);
+      setActive(vRes.items[0] || null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete verification report");
+    }
+  }
+
+  return (
                   <button
                     key={r.id}
                     onClick={() => setActive(r)}
@@ -213,19 +251,31 @@ export default function VerificationPage() {
                     {formatDateTime(active.created_at)}
                   </CardDescription>
                 </div>
-                {active.summary && (
-                  <div className="flex flex-wrap gap-2 text-xs">
-                    <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">
-                      Matched: {active.summary.matched_records ?? 0}
-                    </span>
-                    <span className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 font-semibold text-red-700">
-                      Mismatched: {active.summary.mismatched_records ?? 0}
-                    </span>
-                    <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">
-                      Missing: {active.summary.missing_in_target ?? 0}
-                    </span>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {active.summary && (
+                    <>
+                      <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700">
+                        Matched: {active.summary.matched_records ?? 0}
+                      </span>
+                      <span className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 font-semibold text-red-700">
+                        Mismatched: {active.summary.mismatched_records ?? 0}
+                      </span>
+                      <span className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800">
+                        Missing: {active.summary.missing_in_target ?? 0}
+                      </span>
+                    </>
+                  )}
+                  {perms.deleteVerifications && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleDeleteReport(active.id)}
+                      className="h-7 border-red-200 text-xs text-red-600 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
+                    </Button>
+                  )}
+                </div>
               </CardHeader>
               <CardContent className="overflow-x-auto p-0">
                 <table className="w-full text-left text-xs">
@@ -250,7 +300,20 @@ export default function VerificationPage() {
                             : row.scope === "record"
                               ? "bg-slate-50 font-semibold"
                               : "";
-                      return (
+                      async function handleDeleteReport(id: number) {
+    if (!confirm(`Permanently delete Verification Report #${id}?`)) return;
+    setError(null);
+    try {
+      await verificationsApi.delete(id);
+      const vRes = await verificationsApi.list({ page: 1, page_size: 30 });
+      setReports(vRes.items);
+      setActive(vRes.items[0] || null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete verification report");
+    }
+  }
+
+  return (
                         <tr key={row.id} className={rowBg}>
                           <td className="px-4 py-2.5 font-mono text-slate-700">{row.record_key || "—"}</td>
                           <td className="px-4 py-2.5 text-slate-800">

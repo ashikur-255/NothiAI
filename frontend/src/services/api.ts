@@ -45,8 +45,11 @@ export const authApi = {
       body: JSON.stringify({ current_password, new_password }),
     }),
   listUsers: () => apiFetch<User[]>("/auth/users"),
+  createUser: (data: { email: string; full_name: string; password: string; role: string; is_active?: boolean }) =>
+    apiFetch<User>("/auth/users", { method: "POST", body: JSON.stringify(data) }),
   updateUser: (id: number, data: Partial<Pick<User, "full_name" | "role" | "is_active">>) =>
     apiFetch<User>(`/auth/users/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteUser: (id: number) => apiFetch<{ message: string }>(`/auth/users/${id}`, { method: "DELETE" }),
 };
 
 export const documentsApi = {
@@ -106,6 +109,7 @@ export const invoicesApi = {
       reason?: string;
     }
   ) => apiFetch<InvoiceDetail>(`/invoices/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  delete: (id: number) => apiFetch<{ message: string }>(`/invoices/${id}`, { method: "DELETE" }),
 };
 
 export const validationApi = {
@@ -136,6 +140,7 @@ export const verificationsApi = {
       body: JSON.stringify({ source_document_id, target_document_id, verification_type, notes }),
     }),
   get: (id: number) => apiFetch<VerificationReport>(`/verifications/${id}`),
+  delete: (id: number) => apiFetch<{ message: string }>(`/verifications/${id}`, { method: "DELETE" }),
 };
 
 export const searchApi = {

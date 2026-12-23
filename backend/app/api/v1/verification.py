@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import WRITE_ROLES, get_current_user, require_roles
+from app.core.security import ADMIN_ROLES, VERIFICATION_ROLES, get_current_user, require_roles
 from app.database.connection import get_db
 from app.models.document import Document
 from app.models.user import User
-from app.schemas.common import PaginatedResponse
+from app.schemas.common import MessageResponse, PaginatedResponse
 from app.schemas.invoice import VerificationCreate, VerificationOut, VerificationResultOut
 from app.services import verification_service
 
@@ -66,7 +66,7 @@ def list_verifications(
 def create_verification(
     payload: VerificationCreate,
     request: Request,
-    user: User = Depends(require_roles(*WRITE_ROLES)),
+    user: User = Depends(require_roles(*VERIFICATION_ROLES)),
     db: Session = Depends(get_db),
 ):
     ip = request.client.host if request.client else None
@@ -86,3 +86,15 @@ def create_verification(
 def get_verification(verification_id: int, _user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     cv = verification_service.get_verification(db, verification_id)
     return _enrich(db, [cv])[0]
+
+
+@router.delete("/{verification_id}", response_model=MessageResponse)
+def delete_verification(
+    verification_id: int,
+    request: Request,
+    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    db: Session = Depends(get_db),
+):
+    ip = request.client.host if request.client else None
+    verification_service.delete_verification(db, verification_id, user_id=user.id, ip=ip)
+    return MessageResponse(message=f"Verification report {verification_id} deleted")

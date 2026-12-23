@@ -29,31 +29,104 @@ def test_auth_lifecycle_and_rbac(client: TestClient):
     admin_token = r.json()["access_token"]
     assert r.json()["user"]["role"] == "admin"
 
-    # Register viewer
+    # Register second user WITHOUT role -> MUST default strictly to viewer
     r2 = client.post(
         "/api/v1/auth/register",
-        json={"email": "viewer@corp.com", "full_name": "Read Only", "password": "Password123!", "role": "viewer"},
+        json={"email": "viewer@corp.com", "full_name": "Read Only", "password": "Password123!"},
     )
     assert r2.status_code == 201
+    viewer_id = r2.json()["user"]["id"]
     viewer_token = r2.json()["access_token"]
     assert r2.json()["user"]["role"] == "viewer"
 
-    # /me works
-    me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {viewer_token}"})
-    assert me.status_code == 200 and me.json()["email"] == "viewer@corp.com"
+    # Attempt self-escalation via registration payload -> STILL forced to viewer
+    r_esc = client.post(
+        "/api/v1/auth/register",
+        json={"email": "hacker@corp.com", "full_name": "Self Escalator", "password": "Password123!", "role": "admin"},
+    )
+    assert r_esc.status_code == 201
+    assert r_esc.json()["user"]["role"] == "viewer"
 
-    # Viewer cannot upload documents (RBAC)
+    # /me & /permissions work
+    viewer_headers = {"Authorization": f"Bearer {viewer_token}"}
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    me = client.get("/api/v1/auth/me", headers=viewer_headers)
+    assert me.status_code == 200 and me.json()["email"] == "viewer@corp.com"
+    perms = client.get("/api/v1/auth/permissions", headers=viewer_headers)
+    assert perms.status_code == 200 and perms.json()["permissions"]["upload_documents"] is False
+
+    # Viewer cannot upload documents, inspect audit logs, system config, or manage users
     pdf = make_digital_pdf([SAMPLE_INVOICE_TEXT])
+    assert client.post("/api/v1/documents/upload", headers=viewer_headers, files=[("files", ("inv.pdf", pdf, "application/pdf"))]).status_code == 403
+    assert client.get("/api/v1/analytics/audit-logs", headers=viewer_headers).status_code == 403
+    assert client.get("/api/v1/analytics/system", headers=viewer_headers).status_code == 403
+    assert client.get("/api/v1/auth/users", headers=viewer_headers).status_code == 403
+
+    # Admin uploads 2 docs so we can test role-wise invoice/verification/delete boundaries
+    pdf2 = make_digital_pdf([SAMPLE_INVOICE_2_TEXT])
     up = client.post(
         "/api/v1/documents/upload",
-        headers={"Authorization": f"Bearer {viewer_token}"},
-        files=[("files", ("inv.pdf", pdf, "application/pdf"))],
+        headers=admin_headers,
+        files=[
+            ("files", ("inv1.pdf", pdf, "application/pdf")),
+            ("files", ("inv2.pdf", pdf2, "application/pdf")),
+        ],
     )
-    assert up.status_code == 403
+    assert up.status_code == 201
+    doc1_id = up.json()["items"][0]["document"]["id"]
+    doc2_id = up.json()["items"][1]["document"]["id"]
+    inv1_id = client.get(f"/api/v1/documents/{doc1_id}/results", headers=admin_headers).json()["invoices"][0]["id"]
+
+    # Viewer cannot edit invoice, reprocess, run verification, or delete
+    assert client.patch(f"/api/v1/invoices/{inv1_id}", headers=viewer_headers, json={"supplier_name": "Nope"}).status_code == 403
+    assert client.post(f"/api/v1/documents/{doc1_id}/reprocess", headers=viewer_headers).status_code == 403
+    assert client.post("/api/v1/verifications", headers=viewer_headers, json={"source_document_id": doc1_id, "target_document_id": doc2_id}).status_code == 403
+    assert client.delete(f"/api/v1/documents/{doc1_id}", headers=viewer_headers).status_code == 403
+
+    # Admin promotes viewer -> Document Reviewer
+    prom1 = client.patch(f"/api/v1/auth/users/{viewer_id}", headers=admin_headers, json={"role": "reviewer"})
+    assert prom1.status_code == 200 and prom1.json()["role"] == "reviewer"
+
+    # Reviewer CAN edit invoice fields, CANNOT final-approve, CANNOT run verification, CANNOT delete, CANNOT view audit logs
+    assert client.patch(f"/api/v1/invoices/{inv1_id}", headers=viewer_headers, json={"supplier_name": "Acme Industrial Ltd."}).status_code == 200
+    assert client.patch(f"/api/v1/invoices/{inv1_id}", headers=viewer_headers, json={"review_status": "approved"}).status_code == 403
+    assert client.post("/api/v1/verifications", headers=viewer_headers, json={"source_document_id": doc1_id, "target_document_id": doc2_id}).status_code == 403
+    assert client.delete(f"/api/v1/invoices/{inv1_id}", headers=viewer_headers).status_code == 403
+    assert client.delete(f"/api/v1/documents/{doc1_id}", headers=viewer_headers).status_code == 403
+    assert client.get("/api/v1/analytics/audit-logs", headers=viewer_headers).status_code == 403
+
+    # Admin promotes user -> Finance Manager
+    prom2 = client.patch(f"/api/v1/auth/users/{viewer_id}", headers=admin_headers, json={"role": "finance_manager"})
+    assert prom2.status_code == 200 and prom2.json()["role"] == "finance_manager"
+
+    # Finance Manager CAN approve invoice, run verification, view audit logs & system config
+    assert client.patch(f"/api/v1/invoices/{inv1_id}", headers=viewer_headers, json={"review_status": "approved"}).status_code == 200
+    ver = client.post("/api/v1/verifications", headers=viewer_headers, json={"source_document_id": doc1_id, "target_document_id": doc2_id})
+    assert ver.status_code == 201
+    ver_id = ver.json()["id"]
+    assert client.get("/api/v1/analytics/audit-logs", headers=viewer_headers).status_code == 200
+    assert client.get("/api/v1/analytics/system", headers=viewer_headers).status_code == 200
+    # Finance Manager CANNOT delete documents/invoices/verifications or manage users
+    assert client.delete(f"/api/v1/verifications/{ver_id}", headers=viewer_headers).status_code == 403
+    assert client.delete(f"/api/v1/invoices/{inv1_id}", headers=viewer_headers).status_code == 403
+    assert client.delete(f"/api/v1/documents/{doc1_id}", headers=viewer_headers).status_code == 403
+    assert client.get("/api/v1/auth/users", headers=viewer_headers).status_code == 403
+
+    # Admin FULL CRUD: create user, delete verification, delete invoice, delete document, delete non-self user
+    created_u = client.post(
+        "/api/v1/auth/users",
+        headers=admin_headers,
+        json={"email": "newstaff@corp.com", "full_name": "New Staff", "password": "Password123!", "role": "reviewer"},
+    )
+    assert created_u.status_code == 201 and created_u.json()["role"] == "reviewer"
+    assert client.delete(f"/api/v1/auth/users/{created_u.json()['id']}", headers=admin_headers).status_code == 200
+    assert client.delete(f"/api/v1/verifications/{ver_id}", headers=admin_headers).status_code == 200
+    assert client.delete(f"/api/v1/invoices/{inv1_id}", headers=admin_headers).status_code == 200
+    assert client.delete(f"/api/v1/documents/{doc1_id}", headers=admin_headers).status_code == 200
 
     # Logout invalidates token immediately
-    assert client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 200
-    assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 401
+    assert client.post("/api/v1/auth/logout", headers=admin_headers).status_code == 200
+    assert client.get("/api/v1/auth/me", headers=admin_headers).status_code == 401
 
 
 def test_full_end_to_end_workflow(client: TestClient, auth_headers: dict[str, str]):

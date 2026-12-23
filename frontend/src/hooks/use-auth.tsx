@@ -45,6 +45,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshUser]);
 
   useEffect(() => {
+    function onFocus() {
+      if (getToken()) {
+        authApi
+          .me()
+          .then(setUser)
+          .catch(() => {});
+      }
+    }
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, []);
+
+  useEffect(() => {
     function onUnauthorized() {
       setToken(null);
       setUser(null);

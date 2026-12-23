@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Copy, Edit3, FileSpreadsheet, RefreshCw, Search } from "lucide-react";
+import { ArrowUpRight, Copy, Edit3, Eye, FileSpreadsheet, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { getPermissions } from "@/lib/permissions";
 import { invoicesApi } from "@/services/api";
 import type { InvoiceSummary } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -20,7 +22,10 @@ const VAL_PILLS = [
 ];
 
 export default function InvoicesPage() {
+  const { user } = useAuth();
+  const perms = getPermissions(user?.role);
   const [items, setItems] = useState<InvoiceSummary[]>([]);
+  const [busyId, setBusyId] = useState<number | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
@@ -68,6 +73,20 @@ export default function InvoicesPage() {
   useEffect(() => {
     if (initialized) load();
   }, [initialized, load]);
+
+  async function handleDeleteInvoice(id: number, label: string) {
+    if (!confirm(`Permanently delete invoice "${label}"?`)) return;
+    setBusyId(id);
+    setError(null);
+    try {
+      await invoicesApi.delete(id);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete invoice");
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   return (
     <div className="space-y-6 pb-6">
@@ -240,11 +259,32 @@ export default function InvoicesPage() {
                         <StatusBadge status={inv.review_status} />
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        <Link href={`/invoices/${inv.id}`}>
-                          <Button size="sm" variant="outline" className="h-8 text-xs">
-                            <Edit3 className="h-3.5 w-3.5" /> Review
-                          </Button>
-                        </Link>
+                        <div className="flex items-center justify-end gap-1">
+                          <Link href={`/invoices/${inv.id}`}>
+                            <Button size="sm" variant="outline" className="h-8 text-xs">
+                              {perms.editInvoices ? (
+                                <>
+                                  <Edit3 className="h-3.5 w-3.5" /> Review
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="h-3.5 w-3.5" /> Inspect
+                                </>
+                              )}
+                            </Button>
+                          </Link>
+                          {perms.deleteInvoices && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="Delete invoice (Admin)"
+                              disabled={busyId === inv.id}
+                              onClick={() => handleDeleteInvoice(inv.id, inv.invoice_number || `#${inv.id}`)}
+                            >
+                              <Trash2 className="h-4 w-4 text-red-500" />
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

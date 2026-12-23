@@ -16,6 +16,14 @@ class UserRegister(BaseModel):
     role: RoleLiteral | None = None
 
 
+class AdminUserCreate(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=255)
+    password: str = Field(min_length=8, max_length=72)
+    role: RoleLiteral = "viewer"
+    is_active: bool = True
+
+
 class UserLogin(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=72)

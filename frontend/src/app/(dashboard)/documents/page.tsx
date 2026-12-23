@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Eye, Files, RefreshCw, ScanLine, Search, Trash2, UploadCloud } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { getPermissions } from "@/lib/permissions";
 import { documentsApi } from "@/services/api";
 import type { DocumentItem } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -30,8 +31,9 @@ const STATUS_PILLS = [
 
 export default function DocumentsPage() {
   const { user } = useAuth();
-  const canWrite = user?.role !== "viewer";
-  const canDelete = user?.role === "admin" || user?.role === "finance_manager";
+  const perms = getPermissions(user?.role);
+  const canWrite = perms.reprocessDocuments;
+  const canDelete = perms.deleteDocuments;
   const [items, setItems] = useState<DocumentItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -125,11 +127,13 @@ export default function DocumentsPage() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
             </Button>
-            <Link href="/upload">
-              <Button size="sm" className="bg-blue-600 text-white hover:bg-blue-500">
-                <UploadCloud className="h-4 w-4" /> Upload Documents
-              </Button>
-            </Link>
+            {perms.uploadDocuments && (
+              <Link href="/upload">
+                <Button size="sm" className="bg-blue-600 text-white hover:bg-blue-500">
+                  <UploadCloud className="h-4 w-4" /> Upload Documents
+                </Button>
+              </Link>
+            )}
           </>
         }
       />

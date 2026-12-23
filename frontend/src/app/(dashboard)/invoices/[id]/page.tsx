@@ -2,9 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, History, Plus, Save, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { getPermissions } from "@/lib/permissions";
 import { invoicesApi } from "@/services/api";
 import type { InvoiceDetail, LineItem } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,10 @@ import { formatDateTime } from "@/utils/format";
 
 export default function InvoiceDetailPage() {
   const { user } = useAuth();
-  const canEdit = user?.role !== "viewer";
+  const perms = getPermissions(user?.role);
+  const canEdit = perms.editInvoices;
+  const canApprove = perms.approveInvoices;
+  const router = useRouter();
   const params = useParams();
   const invoiceId = Number(params.id);
 
@@ -112,6 +116,20 @@ export default function InvoiceDetailPage() {
     }
   }
 
+  async function handleDelete() {
+    if (!invoice) return;
+    if (!confirm(`Permanently delete invoice ${invoice.invoice_number || `#${invoice.id}`}?`)) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await invoicesApi.delete(invoice.id);
+      router.replace("/invoices");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete invoice");
+      setSaving(false);
+    }
+  }
+
   if (loading && !invoice) {
     return (
       <div className="space-y-5">
@@ -166,15 +184,17 @@ export default function InvoiceDetailPage() {
             </Link>
             {canEdit ? (
               <>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => handleSave("approved")}
-                  disabled={saving}
-                  className="bg-emerald-500 text-white hover:bg-emerald-400"
-                >
-                  <CheckCircle2 className="h-4 w-4" /> Save &amp; Approve
-                </Button>
+                {canApprove && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => handleSave("approved")}
+                    disabled={saving}
+                    className="bg-emerald-500 text-white hover:bg-emerald-400"
+                  >
+                    <CheckCircle2 className="h-4 w-4" /> Save &amp; Approve
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   onClick={() => handleSave()}
@@ -183,6 +203,17 @@ export default function InvoiceDetailPage() {
                 >
                   <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save Corrections"}
                 </Button>
+                {perms.deleteInvoices && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleDelete}
+                    disabled={saving}
+                    className="border-red-400/40 bg-red-500/20 text-red-100 hover:bg-red-500/35 hover:text-white"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </Button>
+                )}
               </>
             ) : (
               <span className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs text-slate-200">
@@ -269,9 +300,18 @@ export default function InvoiceDetailPage() {
                 >
                   <option value="pending">Pending</option>
                   <option value="needs_review">Needs Review</option>
-                  <option value="approved">Approved</option>
-                  <option value="rejected">Rejected</option>
+                  <option value="approved" disabled={!canApprove}>
+                    Approved {!canApprove ? "(Finance Manager / Admin)" : ""}
+                  </option>
+                  <option value="rejected" disabled={!canApprove}>
+                    Rejected {!canApprove ? "(Finance Manager / Admin)" : ""}
+                  </option>
                 </Select>
+                {canEdit && !canApprove && (
+                  <p className="text-[10px] text-amber-700">
+                    Document Reviewers can save corrections; final Approve/Reject requires Finance Manager or Admin.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5 rounded-xl border border-slate-200/70 bg-slate-50/40 p-3">

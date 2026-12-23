@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Activity, RefreshCw, RotateCcw } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { getPermissions } from "@/lib/permissions";
 import { jobsApi } from "@/services/api";
 import type { ProcessingJob } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -20,6 +22,8 @@ const JOB_TABS = [
 ];
 
 export default function JobsPage() {
+  const { user } = useAuth();
+  const perms = getPermissions(user?.role);
   const [items, setItems] = useState<ProcessingJob[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -186,16 +190,20 @@ export default function JobsPage() {
                       )}
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      {["failed", "completed", "needs_review"].includes(j.status) && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={retryingId === j.id}
-                          onClick={() => handleRetry(j.id)}
-                          className="h-8 text-xs"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" /> Retry
-                        </Button>
+                      {perms.retryJobs ? (
+                        ["failed", "completed", "needs_review"].includes(j.status) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={retryingId === j.id}
+                            onClick={() => handleRetry(j.id)}
+                            className="h-8 text-xs"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" /> Retry
+                          </Button>
+                        )
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Read-only</span>
                       )}
                     </td>
                   </tr>

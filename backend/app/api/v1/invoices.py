@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import REVIEW_ROLES, get_current_user, require_roles
+from app.core.security import ADMIN_ROLES, REVIEW_ROLES, get_current_user, require_roles
 from app.database.connection import get_db
 from app.models.base import IssueStatus
 from app.models.user import User
-from app.schemas.common import PaginatedResponse
+from app.schemas.common import MessageResponse, PaginatedResponse
 from app.schemas.invoice import (
     InvoiceCorrectionOut,
     InvoiceDetailOut,
@@ -133,6 +133,18 @@ def get_invoice(invoice_id: int, _user: User = Depends(get_current_user), db: Se
     return _to_detail(db, inv, doc_name)
 
 
+@router.delete("/{invoice_id}", response_model=MessageResponse)
+def delete_invoice(
+    invoice_id: int,
+    request: Request,
+    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    db: Session = Depends(get_db),
+):
+    ip = request.client.host if request.client else None
+    invoice_service.delete_invoice(db, invoice_id, user_id=user.id, ip=ip)
+    return MessageResponse(message=f"Invoice {invoice_id} deleted")
+
+
 @router.patch("/{invoice_id}", response_model=InvoiceDetailOut)
 def patch_invoice(
     invoice_id: int,
@@ -157,3 +169,15 @@ def revalidate_invoice(
     db.commit()
     inv, doc_name = invoice_service.get_invoice(db, invoice_id)
     return _to_detail(db, inv, doc_name)
+
+
+@router.delete("/{invoice_id}", response_model=MessageResponse)
+def delete_invoice(
+    invoice_id: int,
+    request: Request,
+    user: User = Depends(require_roles(*ADMIN_ROLES)),
+    db: Session = Depends(get_db),
+):
+    ip = request.client.host if request.client else None
+    invoice_service.delete_invoice(db, invoice_id, user_id=user.id, ip=ip)
+    return MessageResponse(message=f"Invoice {invoice_id} deleted")

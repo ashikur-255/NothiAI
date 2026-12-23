@@ -163,3 +163,19 @@ def get_verification(db: Session, verification_id: int) -> CrossVerification:
     if cv is None:
         raise NotFoundError("Verification report not found")
     return cv
+
+
+def delete_verification(db: Session, verification_id: int, *, user_id: int | None = None, ip: str | None = None) -> None:
+    cv = get_verification(db, verification_id)
+    vtype = cv.verification_type
+    db.delete(cv)
+    record_audit(
+        db,
+        action="verification.delete",
+        entity_type="cross_verification",
+        entity_id=verification_id,
+        user_id=user_id,
+        details={"verification_type": vtype},
+        ip_address=ip,
+    )
+    db.commit()

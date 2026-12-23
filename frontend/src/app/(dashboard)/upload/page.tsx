@@ -9,12 +9,15 @@ import {
   FileText,
   FileUp,
   Image as ImageIcon,
+  Lock,
   ShieldCheck,
   Sparkles,
   Trash2,
   UploadCloud,
   XCircle,
 } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { getPermissions, ROLE_LABELS } from "@/lib/permissions";
 import { documentsApi } from "@/services/api";
 import type { DocumentItem, DocumentUploadResponse } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -33,6 +36,8 @@ const FORMAT_BADGE: Record<string, string> = {
 };
 
 export default function UploadPage() {
+  const { user } = useAuth();
+  const perms = getPermissions(user?.role);
   const inputRef = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -115,6 +120,32 @@ export default function UploadPage() {
         }
       />
 
+      {!perms.uploadDocuments ? (
+        <Card className="overflow-hidden border-amber-200/80 bg-amber-50/40">
+          <div className="h-1 w-full bg-gradient-to-r from-amber-500 to-orange-500" />
+          <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+              <Lock className="h-6 w-6" />
+            </div>
+            <h3 className="text-base font-bold text-slate-900">Upload Restricted ({ROLE_LABELS[user?.role || "viewer"]})</h3>
+            <p className="max-w-md text-xs leading-relaxed text-slate-600">
+              Your account currently has <strong>Viewer (read-only)</strong> permissions. Uploading documents requires{" "}
+              <strong>Document Reviewer</strong>, <strong>Finance Manager</strong>, or <strong>Admin</strong> access. Ask an
+              Admin to upgrade your role in Settings.
+            </p>
+            <div className="mt-1 flex gap-2">
+              <Link href="/documents">
+                <Button size="sm" variant="outline">
+                  Browse Documents
+                </Button>
+              </Link>
+              <Link href="/settings">
+                <Button size="sm">View Role Permissions</Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="overflow-hidden lg:col-span-2">
           <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-emerald-500" />
@@ -316,6 +347,7 @@ export default function UploadPage() {
           })}
         </div>
       </div>
+      )}
 
       {/* Upload History */}
       <Card className="overflow-hidden">

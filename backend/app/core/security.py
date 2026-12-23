@@ -27,8 +27,81 @@ class Role(str, Enum):
 # Capability groups
 WRITE_ROLES = (Role.ADMIN, Role.FINANCE_MANAGER, Role.REVIEWER)
 REVIEW_ROLES = (Role.ADMIN, Role.FINANCE_MANAGER, Role.REVIEWER)
+APPROVE_ROLES = (Role.ADMIN, Role.FINANCE_MANAGER)
+VERIFICATION_ROLES = (Role.ADMIN, Role.FINANCE_MANAGER)
 MANAGER_ROLES = (Role.ADMIN, Role.FINANCE_MANAGER)
 ADMIN_ROLES = (Role.ADMIN,)
+
+ROLE_PERMISSIONS: dict[str, dict[str, bool]] = {
+    Role.ADMIN.value: {
+        "view_workspace": True,
+        "upload_documents": True,
+        "reprocess_documents": True,
+        "delete_documents": True,
+        "edit_invoices": True,
+        "approve_invoices": True,
+        "delete_invoices": True,
+        "resolve_validation": True,
+        "run_verifications": True,
+        "delete_verifications": True,
+        "retry_jobs": True,
+        "view_audit_logs": True,
+        "view_system_config": True,
+        "manage_users": True,
+    },
+    Role.FINANCE_MANAGER.value: {
+        "view_workspace": True,
+        "upload_documents": True,
+        "reprocess_documents": True,
+        "delete_documents": False,
+        "edit_invoices": True,
+        "approve_invoices": True,
+        "delete_invoices": False,
+        "resolve_validation": True,
+        "run_verifications": True,
+        "delete_verifications": False,
+        "retry_jobs": True,
+        "view_audit_logs": True,
+        "view_system_config": True,
+        "manage_users": False,
+    },
+    Role.REVIEWER.value: {
+        "view_workspace": True,
+        "upload_documents": True,
+        "reprocess_documents": True,
+        "delete_documents": False,
+        "edit_invoices": True,
+        "approve_invoices": False,
+        "delete_invoices": False,
+        "resolve_validation": True,
+        "run_verifications": False,
+        "delete_verifications": False,
+        "retry_jobs": True,
+        "view_audit_logs": False,
+        "view_system_config": False,
+        "manage_users": False,
+    },
+    Role.VIEWER.value: {
+        "view_workspace": True,
+        "upload_documents": False,
+        "reprocess_documents": False,
+        "delete_documents": False,
+        "edit_invoices": False,
+        "approve_invoices": False,
+        "delete_invoices": False,
+        "resolve_validation": False,
+        "run_verifications": False,
+        "delete_verifications": False,
+        "retry_jobs": False,
+        "view_audit_logs": False,
+        "view_system_config": False,
+        "manage_users": False,
+    },
+}
+
+
+def get_role_permissions(role: str) -> dict[str, bool]:
+    return dict(ROLE_PERMISSIONS.get(role, ROLE_PERMISSIONS[Role.VIEWER.value]))
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/token", auto_error=False)
 

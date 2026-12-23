@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { getPermissions, ROLE_BADGE_CLASS, ROLE_LABELS } from "@/lib/permissions";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 
@@ -77,7 +78,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const perms = getPermissions(user.role);
   const currentNav = ALL_NAV.find((i) => pathname === i.href || pathname.startsWith(`${i.href}/`));
+  const visibleGroups = NAV_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((item) => (item.href === "/upload" ? perms.uploadDocuments : true)),
+  })).filter((g) => g.items.length > 0);
 
   return (
     <div className="flex min-h-screen bg-slate-50/80">
@@ -115,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-          {NAV_GROUPS.map((group) => (
+          {visibleGroups.map((group) => (
             <div key={group.label} className="space-y-1">
               <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 {group.label}
@@ -156,9 +162,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-semibold text-slate-900">{user.full_name}</div>
-              <div className="flex items-center gap-1 text-[11px] capitalize text-slate-500">
+              <div className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-500">
                 <ShieldCheck className="h-3 w-3 text-emerald-600" />
-                {user.role.replace("_", " ")}
+                {ROLE_LABELS[user.role] || user.role}
               </div>
             </div>
             <Button
@@ -189,6 +195,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
           <div className="flex items-center gap-2.5">
+            <span
+              className={cn(
+                "hidden items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold md:inline-flex",
+                ROLE_BADGE_CLASS[user.role]
+              )}
+            >
+              <ShieldCheck className="h-3 w-3" />
+              {ROLE_LABELS[user.role]}
+            </span>
             <Link
               href="/search"
               className="hidden items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs text-slate-500 transition-colors hover:border-slate-300 hover:bg-white sm:flex"
@@ -196,12 +211,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Search className="h-3.5 w-3.5 text-slate-400" />
               Quick search documents...
             </Link>
-            <Link href="/upload">
-              <Button size="sm" className="bg-gradient-to-r from-blue-600 to-indigo-600 shadow-sm hover:from-blue-500 hover:to-indigo-500">
-                <UploadCloud className="h-3.5 w-3.5" />
-                Upload
-              </Button>
-            </Link>
+            {perms.uploadDocuments && (
+              <Link href="/upload">
+                <Button size="sm" className="bg-gradient-to-r from-blue-600 to-indigo-600 shadow-sm hover:from-blue-500 hover:to-indigo-500">
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  Upload
+                </Button>
+              </Link>
+            )}
           </div>
         </header>
 

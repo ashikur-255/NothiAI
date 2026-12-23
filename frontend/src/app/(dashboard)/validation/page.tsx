@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, CheckCircle2, EyeOff, RefreshCw, RotateCcw } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { getPermissions } from "@/lib/permissions";
 import { validationApi } from "@/services/api";
 import type { ValidationIssue } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -19,6 +21,8 @@ const STATUS_TABS = [
 ];
 
 export default function ValidationPage() {
+  const { user } = useAuth();
+  const perms = getPermissions(user?.role);
   const [items, setItems] = useState<ValidationIssue[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -214,39 +218,43 @@ export default function ValidationPage() {
                       <StatusBadge status={vi.status} />
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {vi.status === "open" ? (
-                          <>
+                      {perms.resolveValidation ? (
+                        <div className="flex items-center justify-end gap-1">
+                          {vi.status === "open" ? (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busyId === vi.id}
+                                onClick={() => updateStatus(vi.id, "resolved")}
+                                className="h-8 border-emerald-200 text-xs text-emerald-700 hover:bg-emerald-50"
+                              >
+                                <Check className="h-3.5 w-3.5" /> Resolve
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                disabled={busyId === vi.id}
+                                onClick={() => updateStatus(vi.id, "ignored")}
+                                title="Ignore"
+                              >
+                                <EyeOff className="h-3.5 w-3.5 text-slate-400" />
+                              </Button>
+                            </>
+                          ) : (
                             <Button
                               size="sm"
-                              variant="outline"
-                              disabled={busyId === vi.id}
-                              onClick={() => updateStatus(vi.id, "resolved")}
-                              className="h-8 border-emerald-200 text-xs text-emerald-700 hover:bg-emerald-50"
-                            >
-                              <Check className="h-3.5 w-3.5" /> Resolve
-                            </Button>
-                            <Button
-                              size="icon"
                               variant="ghost"
                               disabled={busyId === vi.id}
-                              onClick={() => updateStatus(vi.id, "ignored")}
-                              title="Ignore"
+                              onClick={() => updateStatus(vi.id, "open")}
                             >
-                              <EyeOff className="h-3.5 w-3.5 text-slate-400" />
+                              <RotateCcw className="h-3.5 w-3.5" /> Reopen
                             </Button>
-                          </>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={busyId === vi.id}
-                            onClick={() => updateStatus(vi.id, "open")}
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" /> Reopen
-                          </Button>
-                        )}
-                      </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Read-only</span>
+                      )}
                     </td>
                   </tr>
                 ))

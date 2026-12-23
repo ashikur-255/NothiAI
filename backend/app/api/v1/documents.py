@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.invoices import _to_detail
 from app.core.config import settings
-from app.core.security import MANAGER_ROLES, WRITE_ROLES, get_current_user, require_roles
+from app.core.security import ADMIN_ROLES, WRITE_ROLES, get_current_user, require_roles
 from app.database.connection import get_db
 from app.models.user import User
 from app.schemas.common import MessageResponse, PaginatedResponse
@@ -167,7 +167,7 @@ def reprocess_document(
 def delete_document(
     document_id: int,
     request: Request,
-    user: User = Depends(require_roles(*MANAGER_ROLES)),
+    user: User = Depends(require_roles(*ADMIN_ROLES)),
     db: Session = Depends(get_db),
 ):
     document_service.delete_document(db, document_id, user_id=user.id, ip=_ip(request))

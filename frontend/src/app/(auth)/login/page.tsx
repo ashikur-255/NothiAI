@@ -215,6 +215,13 @@ export default function LoginPage() {
                   </div>
                 </div>
 
+                {mode === "register" && (
+                  <div className="rounded-lg border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-[11px] leading-relaxed text-blue-800">
+                    New accounts are created with <strong>Viewer (read-only)</strong> access by default. An{" "}
+                    <strong>Admin</strong> can assign Document Reviewer, Finance Manager, or Admin permissions from Settings.
+                  </div>
+                )}
+
                 {error && (
                   <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
                     {error}

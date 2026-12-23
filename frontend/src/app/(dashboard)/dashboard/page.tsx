@@ -32,6 +32,7 @@ import {
   YAxis,
 } from "recharts";
 import { useAuth } from "@/hooks/use-auth";
+import { getPermissions } from "@/lib/permissions";
 import { analyticsApi } from "@/services/api";
 import type { DashboardSummary } from "@/types";
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +52,7 @@ const VALIDATION_BAR_COLORS = ["#f97316", "#ef4444", "#eab308", "#8b5cf6", "#3b8
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const perms = getPermissions(user?.role);
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(false);
@@ -219,18 +221,20 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/upload">
-              <Button size="sm" className="bg-blue-600 text-white shadow-sm hover:bg-blue-500">
-                <UploadCloud className="h-4 w-4" /> Upload Documents
-              </Button>
-            </Link>
+            {perms.uploadDocuments && (
+              <Link href="/upload">
+                <Button size="sm" className="bg-blue-600 text-white shadow-sm hover:bg-blue-500">
+                  <UploadCloud className="h-4 w-4" /> Upload Documents
+                </Button>
+              </Link>
+            )}
             <Link href="/verification">
               <Button
                 size="sm"
                 variant="outline"
                 className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
               >
-                <GitCompare className="h-4 w-4" /> Compare Docs
+                <GitCompare className="h-4 w-4" /> {perms.runVerifications ? "Compare Docs" : "Verifications"}
               </Button>
             </Link>
             <Link href="/search">

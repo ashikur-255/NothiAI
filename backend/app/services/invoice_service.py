@@ -7,7 +7,8 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, PermissionDeniedError
+from app.core.security import APPROVE_ROLES
 from app.database.types import utcnow
 from app.models.document import Document
 from app.models.invoice import Invoice, InvoiceCorrection
@@ -125,6 +126,13 @@ def update_invoice(
 ) -> tuple[Invoice, str | None]:
     inv, doc_name = get_invoice(db, invoice_id)
     data = payload.model_dump(exclude_unset=True)
+    if (
+        "review_status" in data
+        and data["review_status"] in ("approved", "rejected")
+        and data["review_status"] != inv.review_status
+        and user.role not in {r.value for r in APPROVE_ROLES}
+    ):
+        raise PermissionDeniedError("Only Admin or Finance Manager can approve or reject invoices")
     reason = data.pop("reason", None)
     line_items_patch = data.pop("line_items", None)
 
@@ -246,3 +254,19 @@ def update_invoice(
     )
     db.commit()
     return get_invoice(db, invoice_id)
+
+
+def delete_invoice(db: Session, invoice_id: int, *, user_id: int | None = None, ip: str | None = None) -> None:
+    inv, doc_name = get_invoice(db, invoice_id)
+    inv_no = inv.invoice_number
+    db.delete(inv)
+    record_audit(
+        db,
+        action="invoice.delete",
+        entity_type="invoice",
+        entity_id=invoice_id,
+        user_id=user_id,
+        details={"invoice_number": inv_no, "document_name": doc_name},
+        ip_address=ip,
+    )
+    db.commit()
