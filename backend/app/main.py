@@ -24,8 +24,7 @@ logger = get_logger(__name__)
 async def lifespan(_app: FastAPI):
     settings.validate_production_safety()
     get_storage()
-    if settings.AUTO_CREATE_TABLES:
-        init_db()
+    init_db()
     logger.info("%s started (env=%s, task_backend=%s, llm=%s)", settings.APP_NAME, settings.ENVIRONMENT, settings.TASK_BACKEND, settings.LLM_PROVIDER)
     yield
 

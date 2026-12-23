@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = BACKEND_DIR.parent
@@ -33,17 +33,18 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 8
     ALLOW_REGISTRATION: bool = True
-    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     RATE_LIMIT_PER_MINUTE: int = 600
     AUTH_RATE_LIMIT_PER_MINUTE: int = 20
     TRUST_PROXY_HEADERS: bool = False
     ENABLE_DOCS: bool = True
 
     # --- Database ---
-    # SQLite is supported for local development/tests; PostgreSQL + pgvector for production.
+    # SQLite is supported for local development/tests; PostgreSQL (+ optional pgvector) for production.
     DATABASE_URL: str = f"sqlite:///{(BACKEND_DIR / 'dev.db').as_posix()}"
     DB_ECHO: bool = False
     AUTO_CREATE_TABLES: bool = True
+    USE_PGVECTOR: Literal["auto", "true", "false"] = "auto"
 
     # --- Storage ---
     STORAGE_BACKEND: Literal["local"] = "local"
@@ -105,8 +106,13 @@ class Settings(BaseSettings):
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def _split_origins(cls, v):  # noqa: N805
-        if isinstance(v, str) and not v.strip().startswith("["):
-            return [o.strip() for o in v.split(",") if o.strip()]
+        if isinstance(v, str):
+            s = v.strip()
+            if s.startswith("["):
+                import json
+
+                return json.loads(s)
+            return [o.strip() for o in s.split(",") if o.strip()]
         return v
 
     @property

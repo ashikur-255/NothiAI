@@ -69,11 +69,31 @@ def session_scope() -> Iterator[Session]:
         db.close()
 
 
+def detect_and_init_pgvector(conn) -> bool:
+    """Detect whether the PostgreSQL `vector` extension is available and enable it if so."""
+    from app.database.types import set_pgvector_available
+
+    if conn.dialect.name != "postgresql":
+        set_pgvector_available(False)
+        return False
+    if settings.USE_PGVECTOR == "false":
+        set_pgvector_available(False)
+        return False
+    row = conn.exec_driver_sql("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'").first()
+    if row is not None:
+        conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
+        set_pgvector_available(True)
+        return True
+    set_pgvector_available(False)
+    return False
+
+
 def init_db() -> None:
-    """Create tables (dev/test convenience). Production uses Alembic migrations."""
+    """Create tables (dev/test convenience) and detect pgvector capability."""
     import app.models  # noqa: F401  ensure models are registered
 
     if engine.dialect.name == "postgresql":
         with engine.begin() as conn:
-            conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
-    Base.metadata.create_all(bind=engine)
+            detect_and_init_pgvector(conn)
+    if settings.AUTO_CREATE_TABLES:
+        Base.metadata.create_all(bind=engine)

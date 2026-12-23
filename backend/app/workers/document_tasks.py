@@ -80,6 +80,9 @@ def run_processing_job(job_id: int) -> dict:
                     if p_doc is not None:
                         p_doc.status = DocumentStatus.VALIDATING.value
             return
+        # On PostgreSQL, the outer transaction holds a row lock on `documents` (never `processing_jobs`).
+        # Update `processing_jobs` in an independent short transaction for live progress visibility,
+        # and update `documents.status` on `active_db` to avoid self-deadlocking on the `documents` row.
         with session_scope() as p_db:
             p_job = p_db.get(ProcessingJob, job_id)
             if p_job is not None:
@@ -88,14 +91,16 @@ def run_processing_job(job_id: int) -> dict:
                 p_job.heartbeat_at = utcnow()
                 if pct >= 80 and p_job.status == JobStatus.PROCESSING.value:
                     p_job.status = JobStatus.VALIDATING.value
-                    p_doc = p_db.get(Document, p_job.document_id)
-                    if p_doc is not None:
-                        p_doc.status = DocumentStatus.VALIDATING.value
+        if active_db is not None and pct >= 80:
+            p_doc = active_db.get(Document, doc_id)
+            if p_doc is not None and p_doc.status == DocumentStatus.PROCESSING.value:
+                p_doc.status = DocumentStatus.VALIDATING.value
 
     try:
         with session_scope() as db:
             job = db.get(ProcessingJob, job_id)
-            doc = db.get(Document, job.document_id)
+            doc_id = job.document_id
+            doc = db.get(Document, doc_id)
             invoices = process_and_extract_document(
                 db, doc, progress=lambda pct, step: update_progress(pct, step, db)
             )

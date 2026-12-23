@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.database.types import utcnow
+from app.database.types import pgvector_enabled_for_dialect, utcnow
 from app.models.audit_log import AuditLog
 from app.models.base import DocumentStatus, InvoiceReviewStatus, IssueStatus
 from app.models.document import Document
@@ -242,9 +242,11 @@ def get_analytics_metrics(db: Session) -> dict:
 
 
 def get_system_config_info(db: Session) -> dict:
+    dialect = db.bind.dialect.name if db.bind is not None else "unknown"
+    pgvector_active = pgvector_enabled_for_dialect(db.bind.dialect) if db.bind is not None else False
     return {
         "environment": settings.ENVIRONMENT,
-        "database_dialect": db.bind.dialect.name if db.bind is not None else "unknown",
+        "database_dialect": f"{dialect} ({'pgvector' if pgvector_active else 'json-cosine'})" if dialect == "postgresql" else dialect,
         "task_backend": settings.TASK_BACKEND,
         "ocr_engine": ocr_engine_name(),
         "llm_provider": settings.LLM_PROVIDER,

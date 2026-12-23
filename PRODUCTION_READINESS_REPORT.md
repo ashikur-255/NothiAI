@@ -14,11 +14,11 @@
 | Document Processors (PDF, OCR, Excel, CSV) | **Verified** | Digital PDF, scanned PDF OCR, rotated/noisy OCR, 1,000-page streamed PDF, PNG/JPG/TIFF, multi-sheet XLSX, CSV, corrupted/encrypted rejection all tested |
 | Financial Validation & Cross-Verification | **Verified** | 100% pass across deterministic math, duplicate detection, PDF-to-PDF, and PDF-to-Excel/CSV tests |
 | Frontend Dashboard & Build | **Verified** | Next.js 16.5.3, `tsc --noEmit` (0 errors), `next build` (14 routes), `npm audit` (0 vulnerabilities) |
-| Alembic Migrations (SQLite & Postgres DDL) | **Verified (SQLite runtime + Postgres DDL)** | Fixed broken migration; verified `upgrade -> downgrade -> upgrade` on SQLite and generated 385-line PostgreSQL DDL with `VECTOR(384)` |
+| Alembic Migrations (SQLite & Postgres 19) | **Verified (Live PostgreSQL 19 + SQLite)** | Fixed broken migration, `NoDecode` CORS `.env` parsing, `%40` URL interpolation escape, and `pgvector` auto-detection; ran `alembic upgrade head` on live PostgreSQL 19.0 (14 tables, 71 indexes, 24 FKs) |
+| Live PostgreSQL 19 Runtime & E2E Pipeline | **Verified (Live PostgreSQL 19)** | Connected to local PostgreSQL 19.0 (`ai_document_intelligence`), fixed PostgreSQL row-lock self-deadlock in `document_tasks.py`, verified upload, OCR, extraction, validation, cross-verification, keyword/semantic search, manual correction audit trail, and analytics end-to-end |
 | Celery Worker & Duplicate-Job Guard | **Partially Verified** | Verified Celery task wrapper in eager mode and duplicate-job conflict guard; live Redis broker + multi-container worker runtime not run (Docker daemon stopped) |
 | Live LLM API Integration (OpenAI / Gemini / Anthropic) | **Partially Verified** | All 3 HTTP adapters, auth headers, JSON parsing, 429 `Retry-After`, timeout retry, 401 fallback, and grounding verified via `httpx.MockTransport`; **live external API calls unverified** because `LLM_PROVIDER` / `LLM_API_KEY` are not configured |
 | Docker Compose Multi-Container Startup | **Unverified (Runtime)** | `docker compose config --quiet` passed (`exit 0`); Dockerfiles hardened (non-root users, healthchecks, required secrets). **Container startup remains unverified** because Docker Desktop daemon is not running on this host |
-| Live PostgreSQL + pgvector Runtime | **Unverified (Runtime)** | ORM, `EmbeddingVector`, and Alembic Postgres DDL (`VECTOR(384)`) verified; live Postgres connection untested without running Postgres/Docker |
 
 ---
 
@@ -67,6 +67,11 @@
 10. **Docker Hardening & Deprecated `fitz` Import** — **FIXED**
     - Added non-root users (`appuser`, `nextjs`), `HEALTHCHECK` directives, `restart: unless-stopped`, and `127.0.0.1` localhost bindings for Postgres/Redis ports in `Dockerfile`, `frontend/Dockerfile`, and `docker-compose.yml`.
     - Replaced deprecated `import fitz` with `import pymupdf` across backend, tests, and scripts.
+
+11. **Live PostgreSQL 19 Compatibility Fixes (Caught During Live PG 19 Testing)** — **FIXED**
+    - **PostgreSQL Row-Lock Self-Deadlock (`document_tasks.py`)**: Updating `documents.status = 'validating'` from a second short progress session while the outer worker transaction held a row lock on `documents` deadlocked on PostgreSQL. Fixed so the progress session updates only `processing_jobs` while `active_db` updates `documents.status`.
+    - **`pgvector` Auto-Detection (`types.py`, `connection.py`, `env.py`, `search_service.py`)**: Vanilla PostgreSQL 19 installations without the `pgvector` C extension failed on `CREATE EXTENSION vector`. Added `USE_PGVECTOR=auto` runtime detection via `pg_available_extensions`, seamlessly falling back to JSON-encoded `TEXT` vectors + numpy cosine similarity when `pgvector` is absent, and native `vector(384)` + SQL `<=>` distance when installed.
+    - **`.env` Comma-Separated `CORS_ORIGINS` & URL-Encoded Password in Alembic (`config.py`, `env.py`)**: Annotated `CORS_ORIGINS` with `NoDecode` so comma-separated `.env` values do not fail `json.loads()`; escaped `%` as `%%` in `alembic/env.py` so URL-encoded passwords (e.g. `%40`) do not break `configparser` interpolation.
 
 ---
 

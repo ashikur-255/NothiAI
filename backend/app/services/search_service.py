@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.database.types import pgvector_enabled_for_dialect
 from app.models.document import Document, DocumentChunk, ExtractedText
 from app.models.invoice import Invoice
 from app.schemas.invoice import SearchHitOut
@@ -175,9 +176,9 @@ def search_documents(
                 sub = _base_inv_filters(select(Invoice.document_id)).distinct()
                 chunk_stmt = chunk_stmt.where(Document.id.in_(sub))
 
-            is_pg = db.bind is not None and db.bind.dialect.name == "postgresql"
+            use_pgvector_sql = db.bind is not None and pgvector_enabled_for_dialect(db.bind.dialect)
             best_by_doc: dict[int, tuple[float, DocumentChunk, Document]] = {}
-            if is_pg:
+            if use_pgvector_sql:
                 distance = DocumentChunk.embedding.cosine_distance(q_vec)
                 rows = db.execute(
                     chunk_stmt.where(DocumentChunk.embedding.is_not(None))
