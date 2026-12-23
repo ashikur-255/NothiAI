@@ -1,101 +1,89 @@
 {
-  "executed_at": "2026-12-23T09:04:13.876542+00:00",
-  "passed": 13,
+  "executed_at": "2026-12-23T09:37:48.281659+00:00",
+  "passed": 11,
   "failed": 0,
-  "total": 13,
-  "console_errors": [],
+  "total": 11,
+  "console_errors": [
+    "Failed to load resource: net::ERR_FILE_NOT_FOUND"
+  ],
   "page_errors": [],
   "results": [
     {
       "id": 1,
-      "name": "Login and navigation",
+      "name": "Authentication & Dashboard Navigation",
       "status": "PASS",
-      "details": "Signed in as Admin, verified NothiAI dashboard & all main navigation routes",
-      "screenshot": "01_login_dashboard.png"
+      "details": "Admin login, live PostgreSQL dashboard KPIs, RBAC matrix, and all main routes verified",
+      "screenshot": "01_dashboard.png"
     },
     {
       "id": 2,
-      "name": "Upload digital PDF, scanned PDF, PNG, Excel and CSV",
+      "name": "All 8 File Formats Upload (PDF, Scanned PDF, JPG, PNG, TIFF, XLSX, XLS, CSV)",
       "status": "PASS",
-      "details": "Uploaded and processed all 5 formats (uat_digital_150342.pdf, uat_scanned_150342.pdf, uat_receipt_150342.png, uat_ledger_150342.xlsx, uat_export_150342.csv) with Queued: 5 and 0 failures",
-      "screenshot": "02_upload_all_formats.png"
+      "details": "Uploaded & processed all 8 supported formats in a single batch (Queued: 8, 0 failed)",
+      "screenshot": "02_upload_all_8_formats.png"
     },
     {
       "id": 3,
-      "name": "Document details and original PDF preview",
+      "name": "Document Extraction & Original PDF Preview",
       "status": "PASS",
-      "details": "Doc #8 (03_scanned_invoice_NST-2026-204.pdf) split-screen rendered Original Source PDF preview (1191px wide) alongside extracted NST-2026-204 fields",
-      "screenshot": "03_document_details_original_pdf_preview.png"
+      "details": "Doc #8 (03_scanned_invoice_NST-2026-204.pdf) rendered Original Source PDF preview (1191px) alongside extracted NST-2026-204 data",
+      "screenshot": "03_document_extraction_pdf_preview.png"
     },
     {
       "id": 4,
-      "name": "Review & Edit",
+      "name": "OCR Result & Raw Text Traceability",
       "status": "PASS",
-      "details": "Reprocessed Doc #9 cleanly with live polling (0 stale-ID 404s) and opened inline Review & Edit mode for NST-2026-204 (Invoice #33)",
-      "screenshot": "04_review_edit_mode.png"
+      "details": "Doc #9 reprocessed cleanly via live polling (Invoice #48); preserved OCR text verified (99.2% conf, NST-2026-204, 3 line items)",
+      "screenshot": "04_ocr_result.png"
     },
     {
       "id": 5,
-      "name": "Live quantity and unit-price recalculation",
+      "name": "Review/Edit & Live Financial Recalculation",
       "status": "PASS",
-      "details": "Changed Line 1 to 3 \u00d7 40.00 \u2192 live Line Total=120.00, Subtotal=245.00, Grand Total=264.50",
-      "screenshot": "05_live_qty_price_recalc.png"
+      "details": "Verified live Qty\u00d7Price (3\u00d740=120\u2192245/264.50), Add/Remove line (295/314.50\u2192195/214.50), Tax+Charges\u2212Discount (195+20+10\u22125=220.00), and exact NST-2026-204 totals",
+      "screenshot": "05_review_edit_recalc.png"
     },
     {
       "id": 6,
-      "name": "Add and remove line items",
+      "name": "Persistence, Original Preservation & Corrected PDF Export",
       "status": "PASS",
-      "details": "Added 4th line (Mouse 2\u00d725=50 \u2192 Subtotal 295.00 / Total 314.50), then removed it and restored Line 1 (3 lines \u2192 Subtotal 195.00 / Total 214.50)",
-      "screenshot": "06_add_remove_line_items.png"
+      "details": "Reloaded from PostgreSQL 19 (3 lines, $195.00/$19.50/$214.50), downloaded valid NST-2026-204_updated.pdf (106156 B), and confirmed original PNG SHA-256 immutable (d923fe99b727\u2026)",
+      "screenshot": "06_corrected_invoice_pdf_download.png"
     },
     {
       "id": 7,
-      "name": "Tax and grand-total recalculation",
+      "name": "JSON & CSV Export + Correction History",
       "status": "PASS",
-      "details": "Verified live formula 195.00 + 20.00 + 10.00 \u2212 5.00 = 220.00, then restored exact NST-2026-204 totals (195.00 + 19.50 = 214.50)",
-      "screenshot": "07_tax_charges_discount_recalc.png"
+      "details": "Verified Correction History audit diff and exported NST-2026-204_corrected.json + NST-2026-204_corrected.csv",
+      "screenshot": "07_export_json_csv_history.png"
     },
     {
       "id": 8,
-      "name": "Save, refresh and verify persistence",
+      "name": "Validation Queue & Duplicate Detection",
       "status": "PASS",
-      "details": "Saved NST-2026-204 to PostgreSQL 19, reloaded page, and verified 3 line items, Subtotal $195.00, Tax $19.50, Grand Total $214.50, Customer NothiAI Demo Company",
-      "screenshot": "08_saved_persisted_after_reload.png"
+      "details": "Validation Console lists active DUPLICATE_INVOICE warnings with zero math errors on NST-2026-204",
+      "screenshot": "08_validation_duplicates.png"
     },
     {
       "id": 9,
-      "name": "Validation alerts refresh",
+      "name": "Keyword & Semantic Search",
       "status": "PASS",
-      "details": "Zero calculation errors (SUBTOTAL_MISMATCH & TOTAL_MISMATCH cleared); legitimate DUPLICATE_INVOICE alert and Matching Invoices link to Doc #8 preserved",
-      "screenshot": "09_validation_alerts_refresh.png"
+      "details": "Keyword (NST-2026-204) and Semantic ('wireless keyboard laptop stand usb hub') queries both returned ranked hits with $214.50",
+      "screenshot": "09_search_keyword_semantic.png"
     },
     {
       "id": 10,
-      "name": "Correction history",
+      "name": "Cross-Document Verification (PDF-to-Excel)",
       "status": "PASS",
-      "details": "Correction History audit trail displays old\u2192new diff (NothiAl Demo Company \u2192 NothiAI Demo Company), reason, user, and timestamp",
-      "screenshot": "10_correction_history.png"
+      "details": "Doc #8 (03_scanned_invoice_NST-2026-204.pdf) vs sub_ledger_153706.xlsx reconciled with 100% Field Match Score",
+      "screenshot": "10_cross_verification.png"
     },
     {
       "id": 11,
-      "name": "Keyword and semantic search",
+      "name": "Corrupted-File Rejection & Job Retry Recovery",
       "status": "PASS",
-      "details": "Keyword search for NST-2026-204 and Semantic search for 'wireless keyboard laptop stand usb hub' both returned accurate hits with $214.50",
-      "screenshot": "11_search_keyword_semantic.png"
-    },
-    {
-      "id": 12,
-      "name": "Cross-document verification",
-      "status": "PASS",
-      "details": "PDF-to-Excel verification of Doc #8 (03_scanned_invoice_NST-2026-204.pdf) vs uat_ledger_150342.xlsx completed with field-by-field Match",
-      "screenshot": "12_cross_verification.png"
-    },
-    {
-      "id": 13,
-      "name": "JSON and CSV export",
-      "status": "PASS",
-      "details": "Downloaded & validated NST-2026-204_corrected.json (3 lines, 195.00/19.50/214.50 USD, original_source_immutable=true) and NST-2026-204_corrected.csv",
-      "screenshot": "13_export_json_csv.png"
+      "details": "Corrupted PDF rejected safely (Rejected: 1) and background job retry from /jobs completed cleanly at 100%",
+      "screenshot": "11_jobs_recovery.png"
     }
   ]
 }

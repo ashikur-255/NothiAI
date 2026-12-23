@@ -1,62 +1,68 @@
-# System Architecture — AI-Powered Document Intelligence System
+# System Architecture — NothiAI (AI-Powered Document Intelligence System)
 
 ## 1. Architectural Style
 
-The platform follows a **modular monolithic architecture** with clean separation of responsibilities and decoupled asynchronous workers:
+**NothiAI** follows a **modular monolithic architecture** with clean layered separation (`api → services → engines/processors/ai → repositories/models`) and decoupled asynchronous processing workers:
 
-- **Frontend (`frontend/`)**: Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, shadcn/ui-style primitives, Lucide Icons, and Recharts.
-- **Backend API (`backend/app/api/v1/`)**: FastAPI REST service exposing versioned endpoints (`/api/v1/*`) with JWT authentication, RBAC, rate limiting, and OpenAPI/Swagger documentation.
-- **Processing & AI Engines (`processors/`, `ai/`, `engines/`)**: Isolated, independently testable Python modules for PDF, Image/OCR, Excel, CSV, LLM extraction + anti-hallucination grounding, deterministic financial validation, and cross-document verification.
-- **Background Workers (`workers/`)**: Celery workers backed by Redis for production (processing large PDFs in configurable page batches without blocking HTTP requests), with an in-process thread-pool fallback for local development without Redis.
-- **Persistence (`database/`, `models/`, `storage/`)**: PostgreSQL 16 + `pgvector` (SQLite supported for local development/tests) for normalized relational records and vector embeddings, plus decoupled file storage (`storage/uploads/`) mirrored after S3 object storage semantics.
+- **Frontend (`frontend/`)**: Next.js `16.5.3` (App Router, Turbopack), React 19, TypeScript, Tailwind CSS, Lucide Icons, Recharts, exact `BigInt` fixed-point financial calculation (`src/utils/financial.ts`), and centralized RBAC guards (`src/lib/permissions.ts`).
+- **Backend API (`backend/app/api/v1/`)**: FastAPI versioned REST API (`/api/v1/*`) with JWT authentication, 4-role RBAC (`admin`, `finance_manager`, `reviewer`, `viewer`), sliding-window rate limiting, HTTP security headers, and OpenAPI/Swagger documentation.
+- **Document Processors (`backend/app/processors/`)**: Dedicated parsers for PDF (`PyMuPDF` + `pdfplumber` + OCR fallback), Images (`Pillow` preprocessing + `RapidOCR`/`Tesseract`), Excel (`openpyxl` for `.xlsx`, `xlrd` for `.xls`), and CSV (encoding & delimiter sniffing).
+- **AI Extraction & Grounding (`backend/app/ai/`)**: Provider-agnostic LLM adapters (`OpenAI`, `Gemini`, `Anthropic`), versioned prompt registry (`invoice-extraction-v1`, `record-match-v1`), strict Pydantic response validation, tabular-safe source-text grounder, phantom line-item rejection, suspicious OCR amount detection, and deterministic `rules-v1` fallback.
+- **Deterministic Financial & Verification Engines (`backend/app/engines/`, `backend/app/utils/financial_calc.py`, `backend/app/utils/invoice_pdf.py`)**: Exact `Decimal` (`ROUND_HALF_UP`) arithmetic, financial rule validation, classified duplicate detection, PDF-to-PDF and PDF-to-Excel cross-verification, and branded A4 Corrected Invoice PDF rendering.
+- **Background Workers (`backend/app/workers/`)**: Celery + Redis for distributed production execution, with an in-process thread-pool worker (`TASK_BACKEND=thread`) for local development and synchronous mode (`TASK_BACKEND=sync`) for deterministic unit/API tests.
+- **Persistence & Storage (`backend/app/database/`, `storage/`)**: PostgreSQL 19 (verified live) / PostgreSQL 16 + `pgvector` (Docker), Alembic migrations, and decoupled immutable binary storage (`storage/uploads/`) mirrored after S3 object storage semantics.
+
+---
 
 ## 2. High-Level Architecture Diagram
 
 ```mermaid
 flowchart LR
-    U["Web User / API Client"] -->|HTTPS + JWT| FE["Next.js Dashboard\n(React + Tailwind + Recharts)"]
-    FE -->|REST /api/v1| API["FastAPI Backend\n(Auth, RBAC, Rate Limit)"]
+    U["Web User / API Client"] -->|HTTPS + JWT| FE["Next.js 16 Dashboard\n(NothiAI UI, Split-Screen Viewer,\nLive BigInt Decimal Editor)"]
+    FE -->|REST /api/v1| API["FastAPI Backend\n(JWT, 4-Role RBAC, Rate Limiter)"]
     U -->|REST /api/v1| API
 
-    API -->|Save Original Binary| ST["Object / Local Storage\n(uploads/, processed/, temporary/)"]
-    API -->|Enqueue Job| MQ["Redis Broker"]
-    MQ -->|Consume Task| WK["Celery Workers"]
+    API -->|Immutable Original Binary| ST["Object / Local Storage\n(uploads/, processed/, temporary/)"]
+    API -->|Enqueue Job| MQ["Redis Broker / Thread Queue"]
+    MQ -->|Consume Task| WK["Celery / Background Worker"]
 
-    WK --> PROC["Document Processors\n(PyMuPDF, pdfplumber, OCR, pandas/openpyxl, CSV)"]
-    PROC --> AI["Extraction Engine\n(LLM API: OpenAI/Gemini/Anthropic\n+ Pydantic + Grounding + Heuristic Fallback)"]
-    AI --> VAL["Financial Validation Engine\n(Decimal Rules, Duplicates, Confidence)"]
-    VAL --> EMB["Embedding & Search Index\n(pgvector / Cosine Similarity)"]
+    WK --> PROC["Document Processors\n(PyMuPDF, pdfplumber, RapidOCR,\nopenpyxl, xlrd, CSV)"]
+    PROC --> AI["Extraction & Grounding Engine\n(OpenAI/Gemini/Anthropic + Pydantic\n+ Anti-Hallucination + Heuristic Fallback)"]
+    AI --> VAL["Financial Validation Engine\n(Decimal Rules, Classified Duplicates)"]
+    VAL --> EMB["Chunking & Embedding Index\n(pgvector / Cosine Fallback)"]
 
-    API <--> DB[("PostgreSQL + pgvector\n(Normalized Tables + Embeddings)")]
+    API <--> DB[("PostgreSQL 19 / pgvector\n(14 Normalized Tables + Audit Trail)")]
     WK <--> DB
     WK <--> ST
     API --> VER["Cross-Document Verification\n(PDF-to-PDF & PDF-to-Excel)"]
+    API --> EXP["Corrected Invoice Exporter\n(Branded A4 PDF, JSON, CSV)"]
     VER <--> DB
 ```
 
-## 3. Document Processing Pipeline
+---
+
+## 3. Document Ingestion, Review & Immutable Export Lifecycle
 
 ```mermaid
 flowchart TD
-    A["Multi-File Upload"] --> B["Content Validation\n(Magic Bytes + MIME + Extension + Integrity)"]
-    B -->|Invalid / Corrupted| ERR["Reject Immediately (422 / item error)"]
-    B -->|SHA-256 Exists| DUP["Flag Duplicate (No Re-Storage)"]
-    B -->|Valid| SAVE["Store Binary + Create Document & ProcessingJob"]
-    SAVE --> Q["Queue Async Job (Celery / Worker)"]
-    Q --> P["File Processor\n(Batched PDF Pages / OCR / Excel / CSV)"]
-    P --> S["Document Segmentation\n(Split Multi-Invoice PDFs)"]
-    S --> E["AI Structured Extraction\n(JSON Schema + Pydantic + Retry + Grounding)"]
-    E --> V["Deterministic Financial Validation\n(Never Modifies Source Values)"]
-    V --> IDX["Chunk & Embed Text for Semantic Search"]
-    IDX --> DONE{"Issues or Uncertain Fields?"}
-    DONE -->|Yes| REV["Status: Needs Review"]
-    DONE -->|No| OK["Status: Completed"]
+    A["Multi-File Upload (8 Formats)"] --> B["Zero-Trust Validation\n(Magic Bytes + MIME + Parser Integrity)"]
+    B -->|Corrupted / Encrypted| ERR["Reject Cleanly (Item Error)"]
+    B -->|Duplicate SHA-256| DUP["Link Existing Document"]
+    B -->|Valid| SAVE["Store Immutable Original + Create Job"]
+    SAVE --> Q["Async Processing Job\n(Live UI Status Polling)"]
+    Q --> P["Stream PDF Pages / OCR Images / Parse Sheets"]
+    P --> E["Structured Extraction + Grounding\n(Save Immutable original_values)"]
+    E --> V["Deterministic Financial Validation\n(Decimal Math + Classified Duplicates)"]
+    V --> REV["Split-Screen Review & Edit\n(Live Recalculation + Manual Override Tracking)"]
+    REV --> SAVE2["Persist Corrections + Audit Trail\n+ Re-run Validation + Sync Status"]
+    SAVE2 --> OUT["Explicit Corrected Export\n(Branded A4 PDF / JSON / CSV)\nOriginal File Untouched"]
 ```
 
-## 4. Security & Reliability Controls
+---
 
-- **Authentication & RBAC**: Bcrypt password hashing (12 rounds), signed HS256 JWT tokens with per-user `token_version` for immediate logout/revocation, and 4 roles (`admin`, `finance_manager`, `reviewer`, `viewer`).
-- **Upload Security**: File extensions are never trusted alone. Every upload is sniffed by magic bytes, verified against its extension family, opened by the real parser to detect corruption/encryption, stored under randomized UUID object keys, and deduplicated by SHA-256.
-- **API Hardening**: Sliding-window rate limiting (stricter on auth POST endpoints), strict Pydantic request/response validation, parameterized SQLAlchemy queries, CORS restrictions, secret redaction in logs, and immutable audit logs.
-- **Large Document Handling**: PDFs are streamed directly from disk (`pymupdf.open(path)`) over a single open handle in configurable batches (`PAGE_BATCH_SIZE=20`). Pages, semantic chunks, and closed invoice segments are persisted incrementally so ~1,000-page PDFs do not accumulate in RAM. `pdfplumber` is opened lazily and closed immediately after `TABLE_EXTRACTION_MAX_PAGES` (`60`).
-- **HTTP Hardening**: `SecurityHeadersMiddleware` sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `Cache-Control: no-store`. Production startup refuses default/short `SECRET_KEY` or wildcard `CORS_ORIGINS`. Uploads are read in bounded 1 MB chunks to prevent OOM DoS.
+## 4. Security, Scalability & Reliability Controls
+
+- **Authentication & RBAC**: Bcrypt (12 rounds), HS256 JWT with `token_version` revocation, default self-registration role strictly locked to `viewer`, and Admin-exclusive user CRUD and destructive deletes.
+- **Large ~1,000-Page PDF Streaming**: `PDFProcessor.iter_pages(file_path)` streams directly from disk over a single `pymupdf` handle in bounded batches (`PAGE_BATCH_SIZE=20`), flushing pages, chunks, and segments incrementally (measured **656 ms** for 1,000 pages).
+- **PostgreSQL Locking & Concurrency**: Progress updates isolate `processing_jobs` commits from the outer `documents` transaction to prevent PostgreSQL row-lock deadlocks; frontend `DocumentDetailPage` live-polls active reprocess jobs so stale invoice IDs are never submitted.
+- **HTTP & Production Safety**: `SecurityHeadersMiddleware` applies `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `Cache-Control: no-store`. `Settings.validate_production_safety()` blocks production startup if `SECRET_KEY` is weak/default or `CORS_ORIGINS` contains `*`.
