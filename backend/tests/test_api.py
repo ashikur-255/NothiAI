@@ -228,7 +228,9 @@ def test_full_end_to_end_workflow(client: TestClient, auth_headers: dict[str, st
     )
     assert v_excel.status_code == 201, v_excel.text
     assert v_excel.json()["verification_type"] == "pdf_to_excel"
-    assert v_excel.json()["status"] == "match"
+    assert v_excel.json()["status"] == "partial_match"  # INV-2026-1001 matched; INV-2026-1002 present only in ledger
+    assert v_excel.json()["summary"]["matched_count"] == 1
+    assert v_excel.json()["summary"]["missing_count"] == 1
 
     v_pdf = client.post(
         "/api/v1/verifications",

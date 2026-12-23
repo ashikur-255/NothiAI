@@ -175,7 +175,7 @@ class InvoicePatch(BaseModel):
 class VerificationCreate(BaseModel):
     source_document_id: int
     target_document_id: int
-    verification_type: Literal["auto", "pdf_to_pdf", "pdf_to_excel"] = "auto"
+    verification_type: str = Field(default="auto", min_length=1, max_length=32)
     notes: str | None = Field(default=None, max_length=1000)
 
 

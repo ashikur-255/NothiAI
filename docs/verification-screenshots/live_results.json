@@ -1,0 +1,30 @@
+{
+  "mode_mismatch_rejected": true,
+  "csv_to_excel_missing_fixed": {
+    "mode": "CSV TO EXCEL",
+    "matched": 0,
+    "mismatched": 0,
+    "missing": 3
+  },
+  "pdf_to_excel_nt2026_1001": {
+    "mode": "PDF TO EXCEL",
+    "status": "Partial Match",
+    "matched": 1,
+    "missing": 2
+  },
+  "pdf_to_excel_nst2026_204": {
+    "mode": "PDF TO EXCEL",
+    "status": "Partial Match",
+    "matched": 1,
+    "missing": 2
+  },
+  "csv_to_excel_all_3_match": {
+    "mode": "CSV TO EXCEL",
+    "status": "Match",
+    "matched": 3,
+    "mismatched": 0,
+    "missing": 0,
+    "field_score": "100%",
+    "record_score": "3/3 (100%)"
+  }
+}

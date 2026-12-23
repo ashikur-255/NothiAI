@@ -5,6 +5,7 @@ const MAP: Record<string, { label: string; variant: "success" | "warning" | "des
   valid: { label: "Valid", variant: "success" },
   approved: { label: "Approved", variant: "success" },
   match: { label: "Match", variant: "success" },
+  partial_match: { label: "Partial Match", variant: "warning" },
   resolved: { label: "Resolved", variant: "success" },
   needs_review: { label: "Needs Review", variant: "warning" },
   warnings: { label: "Warnings", variant: "warning" },
