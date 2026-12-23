@@ -1,20 +1,25 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Shield, Server, Users as UsersIcon } from "lucide-react";
+import { KeyRound, Shield, Server, Users as UsersIcon } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { analyticsApi, authApi } from "@/services/api";
 import type { AuditLogItem, SystemConfigInfo, User, UserRole } from "@/types";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { formatDateTime } from "@/utils/format";
 
 export default function SettingsPage() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const [sys, setSys] = useState<SystemConfigInfo | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwNotice, setPwNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const isAdmin = user?.role === "admin";
@@ -40,6 +45,26 @@ export default function SettingsPage() {
       setUsers((prev) => prev.map((u) => (u.id === targetId ? updated : u)));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update user role");
+    }
+  }
+
+  async function handlePasswordChange(e: React.FormEvent) {
+    e.preventDefault();
+    setPwSaving(true);
+    setError(null);
+    setPwNotice(null);
+    try {
+      await authApi.changePassword(currentPassword, newPassword);
+      setPwNotice("Password updated. Redirecting to sign in...");
+      setCurrentPassword("");
+      setNewPassword("");
+      setTimeout(() => {
+        logout();
+      }, 1200);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to change password");
+    } finally {
+      setPwSaving(false);
     }
   }
 
@@ -79,6 +104,32 @@ export default function SettingsPage() {
               <span className="text-slate-500">Last Login</span>
               <span className="text-slate-700">{formatDateTime(user?.last_login_at)}</span>
             </div>
+            <form onSubmit={handlePasswordChange} className="mt-4 space-y-2.5 border-t border-slate-100 pt-4">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <KeyRound className="h-3.5 w-3.5 text-primary" /> Change Password
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Input
+                  type="password"
+                  required
+                  placeholder="Current password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+                <Input
+                  type="password"
+                  required
+                  minLength={8}
+                  placeholder="New password (min 8 chars)"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </div>
+              {pwNotice && <p className="text-xs text-emerald-700">{pwNotice}</p>}
+              <Button type="submit" size="sm" variant="outline" disabled={pwSaving}>
+                {pwSaving ? "Updating..." : "Update Password"}
+              </Button>
+            </form>
           </CardContent>
         </Card>
 

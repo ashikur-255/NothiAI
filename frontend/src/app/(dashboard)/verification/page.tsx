@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { GitCompare, Play } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
 import { documentsApi, verificationsApi } from "@/services/api";
 import type { DocumentItem, VerificationReport } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,8 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateTime } from "@/utils/format";
 
 export default function VerificationPage() {
+  const { user } = useAuth();
+  const canWrite = user?.role !== "viewer";
   const [docs, setDocs] = useState<DocumentItem[]>([]);
   const [reports, setReports] = useState<VerificationReport[]>([]);
   const [active, setActive] = useState<VerificationReport | null>(null);
@@ -27,10 +30,11 @@ export default function VerificationPage() {
     ]);
     setDocs(dRes.items);
     setReports(vRes.items);
-    if (!active && vRes.items.length > 0) {
-      setActive(vRes.items[0]);
-    }
-  }, [active]);
+    const requestedId =
+      typeof window !== "undefined" ? Number(new URLSearchParams(window.location.search).get("id")) : 0;
+    const matched = requestedId ? vRes.items.find((r) => r.id === requestedId) : undefined;
+    setActive((prev) => matched || prev || (vRes.items.length > 0 ? vRes.items[0] : null));
+  }, []);
 
   useEffect(() => {
     load();
@@ -110,7 +114,7 @@ export default function VerificationPage() {
               </Select>
             </div>
             <div className="flex items-end">
-              <Button className="w-full" onClick={handleCompare} disabled={running}>
+              <Button className="w-full" onClick={handleCompare} disabled={running || !canWrite}>
                 <Play className="h-4 w-4" /> {running ? "Comparing..." : "Compare Documents"}
               </Button>
             </div>

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from alembic import op
 import sqlalchemy as sa
+from app.database.types import EmbeddingVector
 
 
 revision = '021a4d000d49'
@@ -111,7 +112,7 @@ def upgrade() -> None:
     sa.Column('page_number', sa.Integer(), nullable=False),
     sa.Column('chunk_index', sa.Integer(), nullable=False),
     sa.Column('content', sa.Text(), nullable=False),
-    sa.Column('embedding', app.database.types.EmbeddingVector(), nullable=True),
+    sa.Column('embedding', EmbeddingVector(dim=384), nullable=True),
     sa.Column('embedding_model', sa.String(length=128), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), nullable=False),
     sa.ForeignKeyConstraint(['document_id'], ['documents.id'], ondelete='CASCADE'),

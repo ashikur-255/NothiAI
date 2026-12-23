@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     RATE_LIMIT_PER_MINUTE: int = 600
     AUTH_RATE_LIMIT_PER_MINUTE: int = 20
+    TRUST_PROXY_HEADERS: bool = False
+    ENABLE_DOCS: bool = True
 
     # --- Database ---
     # SQLite is supported for local development/tests; PostgreSQL + pgvector for production.
@@ -130,6 +132,23 @@ class Settings(BaseSettings):
     @property
     def llm_enabled(self) -> bool:
         return self.LLM_PROVIDER != "none" and bool(self.LLM_API_KEY)
+
+    def validate_production_safety(self) -> None:
+        """Fail fast in production if insecure defaults are still present."""
+        if self.ENVIRONMENT != "production":
+            return
+        insecure_secrets = {
+            "change-me-in-production-please-use-a-long-random-string",
+            "change-this-secret-in-production-min-32-chars",
+            "replace-with-a-long-random-secret-key",
+        }
+        if self.SECRET_KEY in insecure_secrets or len(self.SECRET_KEY) < 32:
+            raise RuntimeError(
+                "Refusing to start in production with an insecure SECRET_KEY. "
+                "Set a cryptographically random SECRET_KEY (>= 32 chars) in the environment."
+            )
+        if "*" in self.CORS_ORIGINS:
+            raise RuntimeError("Wildcard CORS_ORIGINS='*' is forbidden in production with allow_credentials=True.")
 
 
 @lru_cache

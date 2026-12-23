@@ -39,6 +39,11 @@ export const authApi = {
     }),
   me: () => apiFetch<User>("/auth/me"),
   logout: () => apiFetch<{ message: string }>("/auth/logout", { method: "POST" }),
+  changePassword: (current_password: string, new_password: string) =>
+    apiFetch<{ message: string }>("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
+    }),
   listUsers: () => apiFetch<User[]>("/auth/users"),
   updateUser: (id: number, data: Partial<Pick<User, "full_name" | "role" | "is_active">>) =>
     apiFetch<User>(`/auth/users/${id}`, { method: "PATCH", body: JSON.stringify(data) }),

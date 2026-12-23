@@ -20,7 +20,19 @@ export default function InvoicesPage() {
   const [validationStatus, setValidationStatus] = useState("");
   const [reviewStatus, setReviewStatus] = useState("");
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("search")) setSearch(sp.get("search") || "");
+      if (sp.get("validation_status")) setValidationStatus(sp.get("validation_status") || "");
+      if (sp.get("review_status")) setReviewStatus(sp.get("review_status") || "");
+      if (sp.get("is_duplicate") === "true") setDuplicatesOnly(true);
+    }
+    setInitialized(true);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -42,8 +54,8 @@ export default function InvoicesPage() {
   }, [search, validationStatus, reviewStatus, duplicatesOnly, page]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (initialized) load();
+  }, [initialized, load]);
 
   return (
     <div className="space-y-6">

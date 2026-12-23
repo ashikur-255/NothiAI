@@ -24,7 +24,7 @@ class EmbeddingVector(TypeDecorator):
     impl = Text
     cache_ok = True
 
-    def __init__(self, dim: int, *args, **kwargs):
+    def __init__(self, dim: int = 384, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.dim = dim
 

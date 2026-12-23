@@ -20,7 +20,7 @@ from app.schemas.invoice import (
     LineItemOut,
     ValidationIssueOut,
 )
-from app.services import invoice_service
+from app.services import invoice_service, validation_service
 
 router = APIRouter(prefix="/invoices", tags=["Invoices"])
 
@@ -143,4 +143,17 @@ def patch_invoice(
 ):
     ip = request.client.host if request.client else None
     inv, doc_name = invoice_service.update_invoice(db, invoice_id, payload, user=user, ip=ip)
+    return _to_detail(db, inv, doc_name)
+
+
+@router.post("/{invoice_id}/revalidate", response_model=InvoiceDetailOut)
+def revalidate_invoice(
+    invoice_id: int,
+    _user: User = Depends(require_roles(*REVIEW_ROLES)),
+    db: Session = Depends(get_db),
+):
+    inv, doc_name = invoice_service.get_invoice(db, invoice_id)
+    validation_service.validate_invoice(db, inv)
+    db.commit()
+    inv, doc_name = invoice_service.get_invoice(db, invoice_id)
     return _to_detail(db, inv, doc_name)

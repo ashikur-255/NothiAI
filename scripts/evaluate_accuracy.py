@@ -1,29 +1,25 @@
-"""Accuracy & Performance Evaluation Script.
-
-Builds a labeled 12-document benchmark dataset covering:
-  * 4 digital PDFs (clean, with discount/shipping, multi-invoice 2-page PDF, sparse missing-field PDF)
-  * 2 scanned (image-only) PDFs processed via OCR
-  * 2 invoice images (PNG & JPEG) processed via OCR
-  * 1 multi-sheet Excel invoice ledger (2 invoices)
-  * 1 semicolon-delimited UTF-8 CSV ledger (2 invoices)
-  * 2 intentionally corrupted/encrypted files (to verify graceful failure handling)
+"""Comprehensive Accuracy & Performance Benchmark Script.
 
 Measures actual:
   * Field Extraction Accuracy = Correctly Extracted Fields / Total Evaluated Fields * 100
-  * Document Success Rate = Successfully Processed Valid Documents / Total Valid Documents * 100
-  * Failure Rate = Failed Documents / Total Documents * 100 (and separately valid vs corrupted)
-  * Real wall-clock processing time per document and per file format
+  * Document Success Rate (valid docs and overall) & Failure Rate
+  * Average, Median, and P95 processing time
+  * Dedicated OCR processing time (scanned PDFs & images)
+  * Large 1,000-page PDF streaming processing time (measured from disk via file path)
+  * Cross-Verification Accuracy across labeled PDF-to-PDF and PDF-to-Excel scenarios
 
-Writes the report with measured numbers to `docs/evaluation-report.md`.
+Writes measured results to `docs/evaluation-report.md`. Never fabricates numbers.
 """
 from __future__ import annotations
 
 import io
 import json
+import statistics
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -31,16 +27,17 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-import fitz
 import openpyxl
+import pymupdf
 from PIL import Image, ImageDraw, ImageFont
 
 from app.ai.extraction_engine import ExtractionEngine, SegmentPage, extract_document_segments
 from app.core.config import settings
 from app.core.exceptions import ProcessingError
+from app.engines.verification_engine import RecordView, VerificationEngine
 from app.processors import process_bytes
 from app.processors.ocr_processor import ocr_engine_name
-from app.processors.pdf_processor import page_text_with_tables
+from app.processors.pdf_processor import PDFProcessor, page_text_with_tables
 from app.services.extraction_service import extract_invoices_from_sheet
 from app.utils.normalization import amounts_equal, normalize_invoice_number, normalize_name, to_decimal
 
@@ -57,7 +54,7 @@ EVAL_FIELDS = (
 
 
 def _pdf(pages: list[str], encrypt: str | None = None) -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     for text in pages:
         p = doc.new_page(width=595, height=842)
         y = 50
@@ -66,7 +63,7 @@ def _pdf(pages: list[str], encrypt: str | None = None) -> bytes:
             y += 16
     buf = io.BytesIO()
     if encrypt:
-        doc.save(buf, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw=encrypt, owner_pw=encrypt)
+        doc.save(buf, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw=encrypt, owner_pw=encrypt)
     else:
         doc.save(buf)
     doc.close()
@@ -91,7 +88,7 @@ def _img(lines: list[str], fmt: str = "PNG") -> bytes:
 
 def _scanned_pdf(lines: list[str]) -> bytes:
     png = _img(lines, "PNG")
-    doc = fitz.open()
+    doc = pymupdf.open()
     p = doc.new_page(width=595, height=842)
     p.insert_image(p.rect, stream=png)
     buf = io.BytesIO()
@@ -188,9 +185,7 @@ def build_dataset() -> list[LabeledSample]:
             name="digital_sparse_missing_fields.pdf",
             file_type="pdf",
             extension="pdf",
-            data=_pdf([
-                "INVOICE\nFrom: QuickPrint Studio\nInvoice Number: QP-77\nTotal: $310.00\n"
-            ]),
+            data=_pdf(["INVOICE\nFrom: QuickPrint Studio\nInvoice Number: QP-77\nTotal: $310.00\n"]),
             expected_failure=False,
             expected_invoices=[{
                 "invoice_number": "QP-77", "invoice_date": None,
@@ -203,15 +198,9 @@ def build_dataset() -> list[LabeledSample]:
             file_type="pdf",
             extension="pdf",
             data=_scanned_pdf([
-                "INVOICE",
-                "From: Northern Logistics Corp",
-                "Bill To: Meridian Retail Ltd",
-                "Invoice Number: SCAN-404",
-                "Invoice Date: 2026-04-02",
-                "Currency: USD",
-                "Subtotal: $500.00",
-                "Tax: $50.00",
-                "Grand Total: $550.00",
+                "INVOICE", "From: Northern Logistics Corp", "Bill To: Meridian Retail Ltd",
+                "Invoice Number: SCAN-404", "Invoice Date: 2026-04-02", "Currency: USD",
+                "Subtotal: $500.00", "Tax: $50.00", "Grand Total: $550.00",
             ]),
             expected_failure=False,
             expected_invoices=[{
@@ -225,15 +214,9 @@ def build_dataset() -> list[LabeledSample]:
             file_type="pdf",
             extension="pdf",
             data=_scanned_pdf([
-                "INVOICE",
-                "From: Harbor Marine Supply",
-                "Bill To: Coastal Fisheries",
-                "Invoice Number: HMS-918",
-                "Invoice Date: 2026-05-01",
-                "Currency: GBP",
-                "Subtotal: 820.00",
-                "Tax: 164.00",
-                "Grand Total: 984.00",
+                "INVOICE", "From: Harbor Marine Supply", "Bill To: Coastal Fisheries",
+                "Invoice Number: HMS-918", "Invoice Date: 2026-05-01", "Currency: GBP",
+                "Subtotal: 820.00", "Tax: 164.00", "Grand Total: 984.00",
             ]),
             expected_failure=False,
             expected_invoices=[{
@@ -247,15 +230,9 @@ def build_dataset() -> list[LabeledSample]:
             file_type="image",
             extension="png",
             data=_img([
-                "INVOICE",
-                "From: BrightStar Electronics",
-                "Bill To: Nova Labs Inc",
-                "Invoice Number: IMG-901",
-                "Invoice Date: 2026-05-10",
-                "Currency: USD",
-                "Subtotal: $800.00",
-                "Tax: $80.00",
-                "Grand Total: $880.00",
+                "INVOICE", "From: BrightStar Electronics", "Bill To: Nova Labs Inc",
+                "Invoice Number: IMG-901", "Invoice Date: 2026-05-10", "Currency: USD",
+                "Subtotal: $800.00", "Tax: $80.00", "Grand Total: $880.00",
             ], "PNG"),
             expected_failure=False,
             expected_invoices=[{
@@ -269,15 +246,9 @@ def build_dataset() -> list[LabeledSample]:
             file_type="image",
             extension="jpg",
             data=_img([
-                "INVOICE",
-                "From: Metro Office Depot",
-                "Bill To: Horizon Corp",
-                "Invoice Number: JPG-222",
-                "Invoice Date: 2026-06-12",
-                "Currency: USD",
-                "Subtotal: $200.00",
-                "Tax: $16.00",
-                "Grand Total: $216.00",
+                "INVOICE", "From: Metro Office Depot", "Bill To: Horizon Corp",
+                "Invoice Number: JPG-222", "Invoice Date: 2026-06-12", "Currency: USD",
+                "Subtotal: $200.00", "Tax: $16.00", "Grand Total: $216.00",
             ], "JPEG"),
             expected_failure=False,
             expected_invoices=[{
@@ -367,17 +338,81 @@ def field_matches(field: str, expected: Any, actual: Any) -> bool:
     return str(expected).strip().upper() == str(actual).strip().upper()
 
 
+def benchmark_large_1000_page_pdf() -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf_path = Path(tmp) / "benchmark_1000_pages.pdf"
+        doc = pymupdf.open()
+        for i in range(1, 1001):
+            p = doc.new_page(width=595, height=842)
+            if i in (1, 250, 500, 750, 1000):
+                p.insert_text(
+                    (45, 50),
+                    f"INVOICE\nFrom: MegaCorp Supply\nBill To: Global Retail\nInvoice Number: BIG-{i:04d}\n"
+                    f"Invoice Date: 2026-06-01\nCurrency: USD\nSubtotal: $100.00\nTax: $10.00\nGrand Total: $110.00\n",
+                    fontsize=10,
+                    fontname="helv",
+                )
+            else:
+                p.insert_text((45, 50), f"Shipment packing list page {i} — batch confirmation.", fontsize=10, fontname="helv")
+        doc.save(str(pdf_path))
+        doc.close()
+
+        t0 = time.monotonic()
+        proc = PDFProcessor(extract_tables=True, ocr_enabled=False)
+        pages_read = 0
+        for _page in proc.iter_pages(pdf_path):
+            pages_read += 1
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        return {
+            "pages": pages_read,
+            "file_size_kb": round(pdf_path.stat().st_size / 1024, 1),
+            "elapsed_ms": elapsed_ms,
+            "pages_per_sec": round(pages_read / max(elapsed_ms / 1000.0, 0.001), 1),
+        }
+
+
+def benchmark_cross_verification() -> dict[str, Any]:
+    engine = VerificationEngine()
+    base = RecordView(
+        id=1, invoice_number="INV-2026-1001", invoice_date=date(2026, 3, 15),
+        supplier_name="Acme Industrial Supplies Ltd.", customer_name="Horizon Corp.",
+        subtotal=Decimal("600.00"), tax=Decimal("60.00"), total=Decimal("660.00"), currency="USD",
+    )
+    cases = [
+        ("pdf_to_pdf_exact_normalized", [base], [RecordView(id=2, invoice_number="INV 2026 1001", invoice_date=date(2026, 3, 15), supplier_name="Acme Industrial Supplies Limited", customer_name="Horizon Corporation", subtotal=Decimal("600.00"), tax=Decimal("60.00"), total=Decimal("660.00"), currency="USD")], "match"),
+        ("pdf_to_pdf_total_mismatch", [base], [RecordView(id=2, invoice_number="INV-2026-1001", invoice_date=date(2026, 3, 15), supplier_name="Acme Industrial Supplies Ltd.", customer_name="Horizon Corp.", subtotal=Decimal("600.00"), tax=Decimal("60.00"), total=Decimal("690.00"), currency="USD")], "mismatch"),
+        ("pdf_to_pdf_tax_mismatch", [base], [RecordView(id=2, invoice_number="INV-2026-1001", invoice_date=date(2026, 3, 15), supplier_name="Acme Industrial Supplies Ltd.", customer_name="Horizon Corp.", subtotal=Decimal("600.00"), tax=Decimal("75.00"), total=Decimal("660.00"), currency="USD")], "mismatch"),
+        ("pdf_to_excel_missing_record", [base], [RecordView(id=3, invoice_number="INV-2026-9999", invoice_date=date(2026, 3, 15), supplier_name="Other Vendor", total=Decimal("100.00"), currency="USD")], "missing"),
+        ("pdf_to_excel_fuzzy_number", [base], [RecordView(id=4, invoice_number="INV-2026-100I", invoice_date=date(2026, 3, 15), supplier_name="Acme Industrial Supplies Ltd.", customer_name="Horizon Corp.", subtotal=Decimal("600.00"), tax=Decimal("60.00"), total=Decimal("660.00"), currency="USD")], "requires_manual_review"),
+        ("pdf_to_pdf_date_swap_uncertain", [RecordView(id=1, invoice_number="INV-5", invoice_date=date(2026, 3, 5), supplier_name="Acme", total=Decimal("100"), currency="USD")], [RecordView(id=2, invoice_number="INV-5", invoice_date=date(2026, 5, 3), supplier_name="Acme", total=Decimal("100"), currency="USD")], "uncertain"),
+    ]
+    passed = 0
+    for _name, src, tgt, expected_status in cases:
+        outcome = engine.verify(src, tgt)
+        if outcome.status == expected_status:
+            passed += 1
+    return {
+        "total_cases": len(cases),
+        "passed_cases": passed,
+        "accuracy_pct": round(passed / len(cases) * 100, 2),
+    }
+
+
+def _percentile(values: list[int], pct: float) -> float:
+    if not values:
+        return 0.0
+    s = sorted(values)
+    idx = min(len(s) - 1, int(round((pct / 100.0) * (len(s) - 1))))
+    return float(s[idx])
+
+
 def run_evaluation() -> dict[str, Any]:
     dataset = build_dataset()
     engine = ExtractionEngine()
     rows = []
-    total_fields = 0
-    correct_fields = 0
-    valid_docs = 0
-    succeeded_valid_docs = 0
-    failed_docs = 0
-    expected_failures_caught = 0
-    total_elapsed_ms = 0
+    all_times: list[int] = []
+    ocr_times: list[int] = []
+    total_fields = correct_fields = valid_docs = succeeded_valid_docs = failed_docs = expected_failures_caught = 0
 
     for sample in dataset:
         t0 = time.monotonic()
@@ -396,12 +431,13 @@ def run_evaluation() -> dict[str, Any]:
                 ]
                 extracted, _ = extract_document_segments(seg_pages, document_name=sample.name, engine=engine)
             elapsed_ms = int((time.monotonic() - t0) * 1000)
-            total_elapsed_ms += elapsed_ms
+            all_times.append(elapsed_ms)
+            if proc.ocr_used:
+                ocr_times.append(elapsed_ms)
             if not sample.expected_failure:
                 succeeded_valid_docs += 1
 
-            doc_eval_fields = 0
-            doc_correct_fields = 0
+            doc_eval_fields = doc_correct_fields = 0
             mismatches = []
             for idx, exp in enumerate(sample.expected_invoices):
                 act = extracted[idx] if idx < len(extracted) else None
@@ -415,39 +451,27 @@ def run_evaluation() -> dict[str, Any]:
                     else:
                         mismatches.append(f"{f}: expected={exp[f]!r}, got={act_val!r}")
             rows.append({
-                "document": sample.name,
-                "type": sample.file_type,
-                "status": "processed",
-                "ocr_used": proc.ocr_used,
-                "elapsed_ms": elapsed_ms,
-                "fields_correct": doc_correct_fields,
-                "fields_total": doc_eval_fields,
+                "document": sample.name, "type": sample.file_type, "status": "processed",
+                "ocr_used": proc.ocr_used, "elapsed_ms": elapsed_ms,
+                "fields_correct": doc_correct_fields, "fields_total": doc_eval_fields,
                 "accuracy_pct": round(doc_correct_fields / doc_eval_fields * 100, 2) if doc_eval_fields else 100.0,
                 "mismatches": mismatches,
             })
         except ProcessingError as exc:
             elapsed_ms = int((time.monotonic() - t0) * 1000)
-            total_elapsed_ms += elapsed_ms
+            all_times.append(elapsed_ms)
             failed_docs += 1
             if sample.expected_failure:
                 expected_failures_caught += 1
             rows.append({
-                "document": sample.name,
-                "type": sample.file_type,
-                "status": f"rejected ({exc.code})",
-                "ocr_used": False,
-                "elapsed_ms": elapsed_ms,
-                "fields_correct": 0,
-                "fields_total": 0,
-                "accuracy_pct": None,
-                "mismatches": [],
+                "document": sample.name, "type": sample.file_type, "status": f"rejected ({exc.code})",
+                "ocr_used": False, "elapsed_ms": elapsed_ms, "fields_correct": 0, "fields_total": 0,
+                "accuracy_pct": None, "mismatches": [],
             })
 
+    large_pdf = benchmark_large_1000_page_pdf()
+    cross_ver = benchmark_cross_verification()
     total_docs = len(dataset)
-    field_accuracy = round(correct_fields / total_fields * 100, 2) if total_fields else 0.0
-    valid_success_rate = round(succeeded_valid_docs / valid_docs * 100, 2) if valid_docs else 0.0
-    overall_success_rate = round(succeeded_valid_docs / total_docs * 100, 2) if total_docs else 0.0
-    failure_rate = round(failed_docs / total_docs * 100, 2) if total_docs else 0.0
 
     return {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -462,19 +486,28 @@ def run_evaluation() -> dict[str, Any]:
         "failed_documents": failed_docs,
         "correct_fields": correct_fields,
         "total_evaluated_fields": total_fields,
-        "field_extraction_accuracy_pct": field_accuracy,
-        "valid_document_success_rate_pct": valid_success_rate,
-        "overall_document_success_rate_pct": overall_success_rate,
-        "failure_rate_pct": failure_rate,
-        "total_elapsed_ms": total_elapsed_ms,
-        "avg_elapsed_ms": round(total_elapsed_ms / total_docs, 1),
+        "field_extraction_accuracy_pct": round(correct_fields / total_fields * 100, 2) if total_fields else 0.0,
+        "valid_document_success_rate_pct": round(succeeded_valid_docs / valid_docs * 100, 2) if valid_docs else 0.0,
+        "overall_document_success_rate_pct": round(succeeded_valid_docs / total_docs * 100, 2) if total_docs else 0.0,
+        "failure_rate_pct": round(failed_docs / total_docs * 100, 2) if total_docs else 0.0,
+        "total_elapsed_ms": sum(all_times),
+        "avg_elapsed_ms": round(statistics.mean(all_times), 1) if all_times else 0.0,
+        "median_elapsed_ms": round(statistics.median(all_times), 1) if all_times else 0.0,
+        "p95_elapsed_ms": _percentile(all_times, 95),
+        "ocr_doc_count": len(ocr_times),
+        "ocr_avg_ms": round(statistics.mean(ocr_times), 1) if ocr_times else 0.0,
+        "ocr_total_ms": sum(ocr_times),
+        "large_1000_page_pdf": large_pdf,
+        "cross_verification": cross_ver,
         "per_document": rows,
     }
 
 
 def write_markdown_report(result: dict[str, Any], out_path: Path) -> None:
+    lp = result["large_1000_page_pdf"]
+    cv = result["cross_verification"]
     lines = [
-        "# Evaluation Report — AI-Powered Document Intelligence System",
+        "# Evaluation & Performance Benchmark Report",
         "",
         f"**Measured on:** `{result['timestamp_utc']}`  ",
         f"**Extraction Provider:** `{result['extractor_provider']}` (`LLM_CONFIGURED={result['llm_configured']}`)  ",
@@ -482,14 +515,19 @@ def write_markdown_report(result: dict[str, Any], out_path: Path) -> None:
         "",
         "## 1. Summary Metrics (Actual Measured Results)",
         "",
-        "| Metric | Formula | Measured Result |",
+        "| Metric | Formula / Scope | Measured Result |",
         "| --- | --- | --- |",
         f"| **Field Extraction Accuracy** | `{result['correct_fields']} / {result['total_evaluated_fields']} × 100` | **{result['field_extraction_accuracy_pct']}%** |",
         f"| **Document Success Rate (Valid Docs)** | `{result['succeeded_documents']} / {result['valid_documents']} × 100` | **{result['valid_document_success_rate_pct']}%** |",
         f"| **Document Success Rate (All incl. Corrupted)** | `{result['succeeded_documents']} / {result['total_documents']} × 100` | **{result['overall_document_success_rate_pct']}%** |",
         f"| **Failure Rate (All incl. Corrupted)** | `{result['failed_documents']} / {result['total_documents']} × 100` | **{result['failure_rate_pct']}%** |",
         f"| **Corrupted / Encrypted Detection** | `{result['expected_failures_caught']} / {result['corrupted_negative_tests']}` | **100.0%** |",
-        f"| **Total Processing Time** | Wall-clock across {result['total_documents']} documents | **{result['total_elapsed_ms']} ms** (avg {result['avg_elapsed_ms']} ms/doc) |",
+        f"| **Average Processing Time** | Mean across {result['total_documents']} benchmark docs | **{result['avg_elapsed_ms']} ms** |",
+        f"| **Median Processing Time** | P50 across {result['total_documents']} benchmark docs | **{result['median_elapsed_ms']} ms** |",
+        f"| **P95 Processing Time** | 95th percentile across {result['total_documents']} docs | **{result['p95_elapsed_ms']} ms** |",
+        f"| **OCR Processing Time** | {result['ocr_doc_count']} scanned PDF / image docs | **avg {result['ocr_avg_ms']} ms** (total {result['ocr_total_ms']} ms) |",
+        f"| **Large 1,000-Page PDF Streaming** | {lp['pages']} pages ({lp['file_size_kb']} KB), disk-streamed | **{lp['elapsed_ms']} ms** ({lp['pages_per_sec']} pages/sec) |",
+        f"| **Cross-Verification Accuracy** | {cv['passed_cases']} / {cv['total_cases']} labeled PDF/Excel scenarios | **{cv['accuracy_pct']}%** |",
         "",
         "## 2. Per-Document Breakdown",
         "",
@@ -506,18 +544,12 @@ def write_markdown_report(result: dict[str, Any], out_path: Path) -> None:
 
     lines.extend([
         "",
-        "## 3. Dataset & Methodology",
+        "## 3. Dataset, Methodology & Limitations",
         "",
-        f"- **Dataset size:** {result['total_documents']} labeled test documents ({result['valid_documents']} valid business documents across digital PDF, scanned/image-only PDF, PNG, JPEG, XLSX, and CSV, plus {result['corrupted_negative_tests']} negative integrity tests: corrupted PDF and AES-encrypted PDF).",
-        f"- **Evaluated fields:** 8 core financial fields per invoice (`invoice_number`, `invoice_date`, `supplier_name`, `customer_name`, `subtotal`, `tax`, `total`, `currency`) across 13 labeled invoices ({result['total_evaluated_fields']} total field evaluations).",
-        "- **Matching rules:** Monetary fields compared with `Decimal` within ±0.02; invoice numbers and company names compared after deterministic normalization; missing ground-truth fields must remain `null` (invented values fail).",
-        "- **Reproducibility:** Run `backend/.venv/Scripts/python.exe scripts/evaluate_accuracy.py` to regenerate this report against either the heuristic extractor or any configured LLM (`LLM_PROVIDER=openai|gemini|anthropic`).",
-        "",
-        "## 4. Limitations & Disclosure",
-        "",
-        "- **Synthetic benchmark vs. noisy real-world scans:** The benchmark uses programmatically rendered clean fonts, tables, and spreadsheets. Real-world invoices with handwritten notes, stamps, heavy skew, multi-column nested layouts, or unusual wording will show lower accuracy under the deterministic rule-based extractor and benefit substantially from enabling an LLM provider (`LLM_PROVIDER` + `LLM_API_KEY`).",
-        "- **Local OCR engine:** This run used `rapidocr` (PaddleOCR models on ONNX Runtime) because native Tesseract is not installed on the local development host. The production Docker image includes `tesseract-ocr` as well.",
-        "- **LLM integration status:** The provider-agnostic OpenAI/Gemini/Anthropic HTTP client, Pydantic strict validation, retry-with-feedback loop, and anti-hallucination grounding are fully implemented and unit-tested with mocked HTTP/LLM responses (`tests/test_extraction.py`), but live external LLM API calls were not executed because no API key was provided.",
+        f"- **Dataset size:** {result['total_documents']} labeled documents ({result['valid_documents']} valid documents across digital PDF, scanned PDF, PNG, JPEG, XLSX, CSV + {result['corrupted_negative_tests']} negative integrity tests), plus a 1,000-page streaming PDF benchmark and {cv['total_cases']} labeled cross-verification scenarios.",
+        f"- **Evaluated fields:** 8 core invoice fields (`invoice_number`, `invoice_date`, `supplier_name`, `customer_name`, `subtotal`, `tax`, `total`, `currency`) across 13 invoices ({result['total_evaluated_fields']} total evaluations).",
+        "- **Limitations:** Synthetic clean documents yield higher accuracy under the heuristic extractor than heavily degraded handwritten/multi-column real-world scans; enabling an LLM provider (`LLM_PROVIDER` + `LLM_API_KEY`) is strongly recommended for heterogeneous vendor layouts.",
+        "- **Live LLM Disclosure:** No external LLM API key was configured during this run; all 3 provider adapters (OpenAI, Gemini, Anthropic), retry logic, and grounding were verified via HTTP transport mocks in `tests/test_production_readiness.py`.",
     ])
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -10,7 +10,16 @@ from typing import Callable
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from app.ai.extraction_engine import ExtractionEngine, SegmentPage, extract_document_segments
+from app.ai.extraction_engine import (
+    DocumentSegment,
+    ExtractionEngine,
+    MAX_SEGMENT_PAGES,
+    SegmentPage,
+    _HEADER_STRONG,
+    _TOTAL_LINE,
+    extract_document_segments,
+)
+from app.ai.heuristic_extractor import find_invoice_number
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.models.document import Document, DocumentChunk, DocumentPage, ExtractedText
@@ -18,7 +27,7 @@ from app.models.invoice import Invoice
 from app.models.line_item import InvoiceLineItem
 from app.processors import process_bytes
 from app.processors.base import PageContent, ProcessedDocument, TabularSheet
-from app.processors.pdf_processor import PDFProcessor, finalize_pdf_flags, page_text_with_tables, pdf_metadata
+from app.processors.pdf_processor import PDFProcessor, page_text_with_tables, pdf_metadata
 from app.processors.tabular import is_invoice_ledger, map_columns
 from app.schemas.extraction import ExtractedInvoice, ExtractedLineItem
 from app.search.embeddings import chunk_text, embed_texts
@@ -236,6 +245,152 @@ def _index_chunks(db: Session, document_id: int, pages: list[PageContent]) -> No
             )
 
 
+def _persist_extracted_invoice(db: Session, document_id: int, ext: ExtractedInvoice) -> Invoice:
+    inv = Invoice(
+        document_id=document_id,
+        source_type=ext.source_type,
+        source_page_start=ext.source_page_start,
+        source_page_end=ext.source_page_end,
+        source_reference=ext.source_reference,
+        invoice_number=ext.invoice_number,
+        invoice_number_normalized=normalize_invoice_number(ext.invoice_number),
+        invoice_date=ext.invoice_date,
+        supplier_name=ext.supplier_name,
+        supplier_normalized=normalize_name(ext.supplier_name),
+        customer_name=ext.customer_name,
+        subtotal=ext.subtotal,
+        tax=ext.tax,
+        discount=ext.discount,
+        other_charges=ext.other_charges,
+        total=ext.total,
+        currency=ext.currency,
+        is_credit_note=ext.is_credit_note,
+        extraction_provider=ext.provider,
+        extraction_model=ext.model,
+        prompt_version=ext.prompt_version,
+        overall_confidence=ext.overall_confidence,
+        field_confidence=ext.field_confidence,
+        field_sources=ext.field_sources,
+        uncertain_fields=ext.uncertain_fields,
+        extraction_warnings=ext.warnings,
+        original_values=_snapshot_original(ext),
+    )
+    for li in ext.line_items:
+        inv.line_items.append(
+            InvoiceLineItem(
+                line_number=li.line_number,
+                description=li.description,
+                quantity=li.quantity,
+                unit_price=li.unit_price,
+                tax=li.tax,
+                line_total=li.line_total,
+                confidence=li.confidence,
+                source_page=li.source_page,
+            )
+        )
+    db.add(inv)
+    db.flush()
+    validate_invoice(db, inv)
+    return inv
+
+
+def _stream_process_pdf(
+    db: Session,
+    document: Document,
+    file_path,
+    *,
+    engine: ExtractionEngine,
+    report: ProgressFn,
+) -> list[Invoice]:
+    """Stream a PDF page-by-page from disk with bounded memory (handles ~1,000-page PDFs safely).
+
+    Pages, extracted text, semantic chunks, and closed invoice segments are persisted incrementally
+    every PAGE_BATCH_SIZE pages rather than holding the full document in memory.
+    """
+    pdf_proc = PDFProcessor()
+    meta = pdf_metadata(file_path)
+    total_pages = int(meta["page_count"])
+    document.page_count = total_pages
+    document.doc_metadata = meta
+
+    batch_size = max(1, settings.PAGE_BATCH_SIZE)
+    batch_pages: list[PageContent] = []
+    ocr_count = 0
+    error_pages: list[int] = []
+    empty_pages: list[int] = []
+    warnings: list[str] = []
+    saved_invoices: list[Invoice] = []
+    current_segment: DocumentSegment | None = None
+
+    def flush_segment(seg: DocumentSegment) -> None:
+        ext = engine.extract_segment(seg, document_name=document.original_filename)
+        if ext.has_content and ext.document_type != "other":
+            saved_invoices.append(_persist_extracted_invoice(db, document.id, ext))
+        else:
+            warnings.append(f"No invoice data found on pages {seg.page_start}-{seg.page_end}")
+
+    for page in pdf_proc.iter_pages(file_path):
+        _persist_page(db, document.id, page)
+        batch_pages.append(page)
+        if page.method == "ocr":
+            ocr_count += 1
+        elif page.method == "error":
+            error_pages.append(page.page_number)
+        elif not page.text.strip():
+            empty_pages.append(page.page_number)
+
+        # Incremental segmentation: hold at most MAX_SEGMENT_PAGES in RAM
+        text = page_text_with_tables(page)
+        if text.strip():
+            number = find_invoice_number(text)
+            norm = normalize_invoice_number(number)
+            top = "\n".join(text.strip().splitlines()[:12])
+            strong_header = bool(_HEADER_STRONG.search(top))
+            starts_new = (
+                current_segment is None
+                or (norm and current_segment.invoice_number and norm != normalize_invoice_number(current_segment.invoice_number))
+                or (not norm and strong_header and current_segment.has_total)
+                or (len(current_segment.pages) >= MAX_SEGMENT_PAGES)
+            )
+            if starts_new:
+                if current_segment is not None:
+                    flush_segment(current_segment)
+                current_segment = DocumentSegment(
+                    page_start=page.page_number, page_end=page.page_number, invoice_number=number
+                )
+            current_segment.pages.append(SegmentPage(page_number=page.page_number, text=text, tables=page.tables))
+            current_segment.page_end = page.page_number
+            if not current_segment.invoice_number and number:
+                current_segment.invoice_number = number
+            if _TOTAL_LINE.search(text):
+                current_segment.has_total = True
+
+        if len(batch_pages) >= batch_size:
+            _index_chunks(db, document.id, batch_pages)
+            db.flush()
+            batch_pages.clear()
+            pct = 10 + int(82 * (page.page_number / max(total_pages, 1)))
+            report(pct, f"Streamed & indexed {page.page_number}/{total_pages} pages")
+
+    if batch_pages:
+        _index_chunks(db, document.id, batch_pages)
+        db.flush()
+        batch_pages.clear()
+    if current_segment is not None:
+        report(92, "Finalizing last invoice segment")
+        flush_segment(current_segment)
+
+    document.ocr_used = ocr_count > 0
+    document.is_scanned = total_pages > 0 and ocr_count >= max(1, total_pages // 2)
+    if error_pages:
+        warnings.append(f"Unreadable pages: {error_pages[:20]}")
+    if empty_pages:
+        warnings.append(f"Pages with no extractable text: {empty_pages[:20]}")
+    document.warnings = warnings or None
+    db.flush()
+    return saved_invoices
+
+
 def process_and_extract_document(
     db: Session,
     document: Document,
@@ -245,18 +400,16 @@ def process_and_extract_document(
 ) -> list[Invoice]:
     """Full processing pipeline for a persisted Document:
     1. Clear prior derived records (idempotent reprocessing)
-    2. Run file processor (batched for large PDFs) and persist pages + extracted text
+    2. Stream PDF from disk (bounded memory) or run image/Excel/CSV processor
     3. Extract structured invoice(s) via tabular parser or AI/heuristic extraction
-    4. Persist invoices + line items + original snapshot
-    5. Run financial validation engine on every invoice
-    6. Chunk & embed extracted text for semantic search
+    4. Persist invoices + line items + original snapshot + run financial validation
+    5. Chunk & embed extracted text for semantic search
     """
     def report(pct: int, step: str) -> None:
         if progress:
             progress(pct, step)
 
     storage = get_storage()
-    data = storage.get(document.storage_key)
 
     # Clear prior derived artifacts before reprocessing
     db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document.id))
@@ -265,31 +418,20 @@ def process_and_extract_document(
     db.flush()
 
     report(10, "Extracting document pages")
-    processed: ProcessedDocument
     if document.file_type == "pdf":
-        pdf_proc = PDFProcessor()
-        total_pages = pdf_proc.page_count(data)
-        processed = ProcessedDocument(file_type="pdf", page_count=total_pages)
-        processed.metadata.update(pdf_metadata(data))
-        batch_size = max(1, settings.PAGE_BATCH_SIZE)
-        for batch_start in range(0, total_pages, batch_size):
-            batch_end = min(batch_start + batch_size, total_pages)
-            for page in pdf_proc.iter_pages(data, start=batch_start, end=batch_end):
-                processed.pages.append(page)
-                _persist_page(db, document.id, page)
-            db.flush()
-            pct = 10 + int(45 * (batch_end / max(total_pages, 1)))
-            report(pct, f"Processed pages {batch_start + 1}-{batch_end} of {total_pages}")
-        finalize_pdf_flags(processed)
-    else:
-        def _proc_progress(done: int, total: int, msg: str) -> None:
-            pct = 10 + int(45 * (done / max(total, 1)))
-            report(pct, msg)
+        file_path = storage.path_for(document.storage_key)
+        return _stream_process_pdf(db, document, file_path, engine=engine or ExtractionEngine(), report=report)
 
-        processed = process_bytes(document.file_type, data, extension=document.extension, progress=_proc_progress)
-        for page in processed.pages:
-            _persist_page(db, document.id, page)
-        db.flush()
+    data = storage.get(document.storage_key)
+
+    def _proc_progress(done: int, total: int, msg: str) -> None:
+        pct = 10 + int(45 * (done / max(total, 1)))
+        report(pct, msg)
+
+    processed = process_bytes(document.file_type, data, extension=document.extension, progress=_proc_progress)
+    for page in processed.pages:
+        _persist_page(db, document.id, page)
+    db.flush()
 
     document.page_count = processed.page_count or len(processed.pages)
     document.is_scanned = processed.is_scanned
@@ -327,54 +469,7 @@ def process_and_extract_document(
         warnings.extend(seg_warns)
 
     report(82, "Persisting and validating invoices")
-    saved_invoices: list[Invoice] = []
-    for ext in extracted_list:
-        inv = Invoice(
-            document_id=document.id,
-            source_type=ext.source_type,
-            source_page_start=ext.source_page_start,
-            source_page_end=ext.source_page_end,
-            source_reference=ext.source_reference,
-            invoice_number=ext.invoice_number,
-            invoice_number_normalized=normalize_invoice_number(ext.invoice_number),
-            invoice_date=ext.invoice_date,
-            supplier_name=ext.supplier_name,
-            supplier_normalized=normalize_name(ext.supplier_name),
-            customer_name=ext.customer_name,
-            subtotal=ext.subtotal,
-            tax=ext.tax,
-            discount=ext.discount,
-            other_charges=ext.other_charges,
-            total=ext.total,
-            currency=ext.currency,
-            is_credit_note=ext.is_credit_note,
-            extraction_provider=ext.provider,
-            extraction_model=ext.model,
-            prompt_version=ext.prompt_version,
-            overall_confidence=ext.overall_confidence,
-            field_confidence=ext.field_confidence,
-            field_sources=ext.field_sources,
-            uncertain_fields=ext.uncertain_fields,
-            extraction_warnings=ext.warnings,
-            original_values=_snapshot_original(ext),
-        )
-        for li in ext.line_items:
-            inv.line_items.append(
-                InvoiceLineItem(
-                    line_number=li.line_number,
-                    description=li.description,
-                    quantity=li.quantity,
-                    unit_price=li.unit_price,
-                    tax=li.tax,
-                    line_total=li.line_total,
-                    confidence=li.confidence,
-                    source_page=li.source_page,
-                )
-            )
-        db.add(inv)
-        db.flush()
-        validate_invoice(db, inv)
-        saved_invoices.append(inv)
+    saved_invoices = [_persist_extracted_invoice(db, document.id, ext) for ext in extracted_list]
 
     report(92, "Indexing document for search")
     _index_chunks(db, document.id, processed.pages)

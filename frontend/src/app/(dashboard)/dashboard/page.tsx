@@ -254,7 +254,7 @@ export default function DashboardPage() {
               </div>
             ) : (
               data.recent_verifications.map((v) => (
-                <Link key={v.id} href="/verification" className="block py-2.5 hover:bg-slate-50">
+                <Link key={v.id} href={`/verification?id=${v.id}`} className="block py-2.5 hover:bg-slate-50">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-medium text-slate-900">
                       {v.source_document_name} vs {v.target_document_name}

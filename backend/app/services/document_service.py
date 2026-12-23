@@ -197,9 +197,10 @@ def get_document_pages(
 
 def render_document_page_image(db: Session, document_id: int, page_number: int, *, zoom: float = 1.5) -> tuple[bytes, str]:
     doc = get_document(db, document_id)
-    data = get_storage().get(doc.storage_key)
+    storage = get_storage()
     if doc.file_type == "pdf":
-        return render_page_png(data, page_number, zoom=zoom), "image/png"
+        return render_page_png(storage.path_for(doc.storage_key), page_number, zoom=zoom), "image/png"
+    data = storage.get(doc.storage_key)
     if doc.file_type == "image":
         with Image.open(io.BytesIO(data)) as img:
             frames = getattr(img, "n_frames", 1) or 1

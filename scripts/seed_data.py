@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -17,11 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 os.environ.setdefault("TASK_BACKEND", "sync")
 
-import fitz
+import pymupdf
 import openpyxl
 from PIL import Image, ImageDraw, ImageFont
 from sqlalchemy import func, select
 
+from app.core.config import settings
 from app.core.security import Role, hash_password
 from app.database.connection import SessionLocal, init_db
 from app.models.user import User
@@ -30,7 +32,7 @@ from app.services.verification_service import run_verification
 
 
 def _make_pdf(text: str) -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     y = 50
     for line in text.splitlines():
@@ -60,7 +62,7 @@ def _make_png(lines: list[str]) -> bytes:
 
 def _make_scanned_pdf(lines: list[str]) -> bytes:
     png = _make_png(lines)
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_image(page.rect, stream=png)
     buf = io.BytesIO()
@@ -84,23 +86,28 @@ def _make_excel() -> bytes:
 
 
 def main() -> None:
+    if settings.ENVIRONMENT == "production":
+        raise SystemExit("Refusing to run development seed_data.py in ENVIRONMENT=production.")
     init_db()
+    admin_email = os.environ.get("SEED_ADMIN_EMAIL", "admin@docintel.ai").strip().lower()
+    admin_password = os.environ.get("SEED_ADMIN_PASSWORD") or secrets.token_urlsafe(14)
     with SessionLocal() as db:
-        admin = db.scalar(select(User).where(func.lower(User.email) == "admin@docintel.ai"))
+        admin = db.scalar(select(User).where(func.lower(User.email) == admin_email))
         if admin is None:
             admin = User(
-                email="admin@docintel.ai",
+                email=admin_email,
                 full_name="Platform Admin",
-                hashed_password=hash_password("Admin1234!"),
+                hashed_password=hash_password(admin_password),
                 role=Role.ADMIN.value,
                 is_active=True,
             )
             db.add(admin)
             db.commit()
             db.refresh(admin)
-            print("Created admin account: admin@docintel.ai / Admin1234!")
+            print(f"Created DEV-ONLY admin account: {admin_email} / {admin_password}")
+            print("WARNING: Development credentials only. Never reuse in production.")
         else:
-            print("Admin account already exists: admin@docintel.ai")
+            print(f"Admin account already exists: {admin_email}")
 
         files = [
             (

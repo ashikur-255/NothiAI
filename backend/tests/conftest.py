@@ -5,7 +5,7 @@ import io
 import os
 from pathlib import Path
 
-import fitz
+import pymupdf
 import openpyxl
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 
 def make_digital_pdf(pages_text: list[str], *, encrypt_password: str | None = None) -> bytes:
-    doc = fitz.open()
+    doc = pymupdf.open()
     for text in pages_text:
         page = doc.new_page(width=595, height=842)
         y = 50
@@ -24,7 +24,7 @@ def make_digital_pdf(pages_text: list[str], *, encrypt_password: str | None = No
             y += 16
     buf = io.BytesIO()
     if encrypt_password:
-        doc.save(buf, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw=encrypt_password, owner_pw=encrypt_password)
+        doc.save(buf, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw=encrypt_password, owner_pw=encrypt_password)
     else:
         doc.save(buf)
     doc.close()
@@ -58,7 +58,7 @@ def make_invoice_image(lines: list[str], *, fmt: str = "PNG", rotate: int = 0) -
 def make_scanned_pdf(lines: list[str]) -> bytes:
     """Create a real image-only PDF (no selectable text layer) to exercise scanned-PDF OCR."""
     png_bytes = make_invoice_image(lines, fmt="PNG")
-    doc = fitz.open()
+    doc = pymupdf.open()
     page = doc.new_page(width=595, height=842)
     page.insert_image(page.rect, stream=png_bytes)
     buf = io.BytesIO()

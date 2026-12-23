@@ -26,13 +26,21 @@ DEFAULT_MODELS = {
 class LLMClient(ABC):
     provider: str = "base"
 
-    def __init__(self, api_key: str, model: str | None = None, base_url: str | None = None, timeout: float | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str | None = None,
+        base_url: str | None = None,
+        timeout: float | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ):
         if not api_key:
             raise ExtractionError(f"{self.provider}: missing API key (set LLM_API_KEY)")
         self.api_key = api_key
         self.model = model or DEFAULT_MODELS.get(self.provider, "")
         self.base_url = base_url
         self.timeout = timeout or settings.LLM_TIMEOUT_SECONDS
+        self.transport = transport
 
     @abstractmethod
     def _request(self, client: httpx.Client, system: str, user: str) -> str: ...
@@ -40,14 +48,22 @@ class LLMClient(ABC):
     def generate_json(self, system: str, user: str) -> str:
         attempts = settings.LLM_MAX_RETRIES + 1
         last_error: Exception | None = None
-        with httpx.Client(timeout=self.timeout) as client:
+        client_kwargs = {"timeout": self.timeout}
+        if self.transport is not None:
+            client_kwargs["transport"] = self.transport
+        with httpx.Client(**client_kwargs) as client:
             for attempt in range(1, attempts + 1):
+                retry_after: float | None = None
                 try:
                     return self._request(client, system, user)
                 except httpx.HTTPStatusError as exc:
                     status = exc.response.status_code
                     body = redact(exc.response.text[:300])
                     if status in (408, 409, 429) or status >= 500:
+                        if status == 429:
+                            ra = exc.response.headers.get("retry-after")
+                            if ra and ra.isdigit():
+                                retry_after = min(float(ra), 30.0)
                         last_error = ExtractionError(f"{self.provider} HTTP {status}: {body}", retryable=True)
                     else:
                         raise ExtractionError(f"{self.provider} HTTP {status}: {body}", retryable=False) from exc
@@ -56,7 +72,7 @@ class LLMClient(ABC):
                 except (KeyError, IndexError, TypeError) as exc:
                     raise ExtractionError(f"{self.provider}: unexpected response shape ({exc})") from exc
                 if attempt < attempts:
-                    delay = min(2 ** attempt, 20)
+                    delay = retry_after if retry_after is not None else min(2 ** attempt, 20)
                     logger.warning("LLM call failed (attempt %s/%s): %s; retrying in %ss", attempt, attempts, last_error, delay)
                     time.sleep(delay)
         raise last_error or ExtractionError("LLM call failed")

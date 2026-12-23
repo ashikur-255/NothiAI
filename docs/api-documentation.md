@@ -44,6 +44,7 @@
 - `GET /api/v1/invoices` (`200`) — Paginated invoices with filters (`document_id`, `supplier`, `currency`, `validation_status`, `review_status`, `is_duplicate`, `search`).
 - `GET /api/v1/invoices/{id}` (`200`) — Invoice detail including line items, `original_values`, `field_confidence`, `field_sources`, `validation_issues`, and `corrections`.
 - `PATCH /api/v1/invoices/{id}` (`200`, Reviewer+) — Apply manual corrections to header fields and/or line items with `reason`, record immutable `InvoiceCorrection` rows, and re-run financial validation.
+- `POST /api/v1/invoices/{id}/revalidate` (`200`, Reviewer+) — Re-run deterministic financial validation rules on an existing invoice.
 
 ### Validation (`/api/v1/validation-errors`)
 - `GET /api/v1/validation-errors` (`200`) — Paginated validation errors/warnings (`severity`, `status`, `category`, `invoice_id`, `document_id`).
@@ -67,3 +68,31 @@
 - `GET /api/v1/analytics/metrics` (`200`) — Measured accuracy, success rate, failure rate, avg/p95 processing latency, and breakdowns.
 - `GET /api/v1/analytics/system` (`200`) — Active runtime configuration (DB dialect, OCR engine, LLM provider status — no secrets).
 - `GET /api/v1/analytics/audit-logs` (`200`, Finance Manager+) — Paginated audit log records.
+
+## Example API Usage (`curl`)
+
+```bash
+# 1. Login and capture Bearer token
+TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.com","password":"YourStrongPassword!"}' | jq -r .access_token)
+
+# 2. Upload multiple documents (PDF + Excel ledger)
+curl -X POST http://localhost:8000/api/v1/documents/upload \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "files=@invoice_1001.pdf" \
+  -F "files=@ledger_q1.xlsx"
+
+# 3. Poll document processing status
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8000/api/v1/documents/1/status
+
+# 4. Run PDF-to-Excel cross-document verification
+curl -X POST http://localhost:8000/api/v1/verifications \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"source_document_id": 1, "target_document_id": 2, "verification_type": "auto"}'
+
+# 5. Semantic + keyword hybrid search
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:8000/api/v1/search?q=hydraulic+bearings&mode=hybrid"
+```

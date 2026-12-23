@@ -120,9 +120,9 @@ def check_integrity(kind: str, data: bytes) -> None:
     """Open the file with the real parser to detect corruption early. Raises FileValidationError."""
     try:
         if kind == "pdf":
-            import fitz  # PyMuPDF
+            import pymupdf
 
-            with fitz.open(stream=data, filetype="pdf") as doc:
+            with pymupdf.open(stream=data, filetype="pdf") as doc:
                 if doc.needs_pass and not doc.authenticate(""):
                     raise FileValidationError("PDF is password-protected/encrypted and cannot be processed")
                 if doc.page_count == 0:

@@ -18,9 +18,10 @@
 - [x] **Module 09 — Unified Search**: Keyword, semantic (`pgvector` on Postgres / numpy cosine similarity on SQLite), and hybrid search with filters, sorting, snippets, and pagination.
 - [x] **Module 10 — REST API**: All required `/api/v1/*` endpoints with OpenAPI/Swagger docs, rate limiting, CORS, and consistent error responses.
 - [x] **Module 11 — Enterprise Frontend Dashboard**: All 10 sidebar modules + Login + Split-screen Document Detail + Invoice Review & Correction Editor built in Next.js 15 + TypeScript + Tailwind CSS + Recharts. Zero hardcoded/fake stats.
-- [x] **Automated Tests**: 32/32 Pytest tests passing across PDF, OCR, Excel, CSV, AI extraction, financial validation, cross-verification, auth/RBAC, API, and background job failure/retry.
-- [x] **Evaluation & Seeding**: `scripts/evaluate_accuracy.py` (real measured report in `docs/evaluation-report.md`) and `scripts/seed_data.py`.
-- [x] **Docker & Documentation**: `Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml` (Postgres+pgvector, Redis, Backend, Celery Worker, Frontend), architecture, DB schema, API docs, README.
+- [x] **Automated Tests**: 38/38 Pytest tests passing across PDF (incl. 1,000-page disk streaming), OCR (incl. rotated & noisy scans), Excel, CSV, OpenAI/Gemini/Anthropic HTTP adapters + 429/timeout retries + grounding, financial validation, cross-verification, auth/RBAC, security guards/headers, Celery eager task, and API E2E.
+- [x] **Production Readiness Audit**: Completed full audit ([PRODUCTION_READINESS_REPORT.md](PRODUCTION_READINESS_REPORT.md)); fixed Alembic `EmbeddingVector` migration bug, upgraded Next.js to `16.5.3` (0 npm audit vulnerabilities), hardened production secret/CORS/upload-streaming/header security, implemented true bounded-memory 1,000-page PDF streaming, fixed frontend deep-links & RBAC UI controls, and added Change Password UI.
+- [x] **Evaluation & Seeding**: `scripts/evaluate_accuracy.py` (real measured report with median/P95/OCR/1000-page PDF/cross-verification in `docs/evaluation-report.md`) and hardened dev-only `scripts/seed_data.py`.
+- [x] **Docker & Documentation**: Non-root `Dockerfile` & `frontend/Dockerfile` with `HEALTHCHECK`, hardened `docker-compose.yml` (`docker compose config` validated), root `.env.example`, architecture, DB schema, API docs, production readiness report, README.
 
 ## External Dependencies / Operator Actions Required
 

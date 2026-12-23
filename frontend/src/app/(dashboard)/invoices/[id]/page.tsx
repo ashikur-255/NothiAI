@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, CheckCircle2, History, Plus, Save, Trash2 } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
 import { invoicesApi } from "@/services/api";
 import type { InvoiceDetail, LineItem } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,8 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateTime } from "@/utils/format";
 
 export default function InvoiceDetailPage() {
+  const { user } = useAuth();
+  const canEdit = user?.role !== "viewer";
   const params = useParams();
   const invoiceId = Number(params.id);
 
@@ -146,12 +149,20 @@ export default function InvoiceDetailPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => handleSave("approved")} disabled={saving}>
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Save & Approve
-          </Button>
-          <Button size="sm" onClick={() => handleSave()} disabled={saving}>
-            <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save Corrections"}
-          </Button>
+          {canEdit ? (
+            <>
+              <Button variant="outline" size="sm" onClick={() => handleSave("approved")} disabled={saving}>
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Save & Approve
+              </Button>
+              <Button size="sm" onClick={() => handleSave()} disabled={saving}>
+                <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save Corrections"}
+              </Button>
+            </>
+          ) : (
+            <span className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
+              Read-only (Viewer role)
+            </span>
+          )}
         </div>
       </div>
 

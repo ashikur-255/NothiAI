@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Eye, RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
 import { documentsApi } from "@/services/api";
 import type { DocumentItem } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,9 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { formatBytes, formatDateTime, formatDuration } from "@/utils/format";
 
 export default function DocumentsPage() {
+  const { user } = useAuth();
+  const canWrite = user?.role !== "viewer";
+  const canDelete = user?.role === "admin" || user?.role === "finance_manager";
   const [items, setItems] = useState<DocumentItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -19,9 +23,20 @@ export default function DocumentsPage() {
   const [search, setSearch] = useState("");
   const [fileType, setFileType] = useState("");
   const [status, setStatus] = useState("");
+  const [initialized, setInitialized] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("status")) setStatus(sp.get("status") || "");
+      if (sp.get("file_type")) setFileType(sp.get("file_type") || "");
+      if (sp.get("search")) setSearch(sp.get("search") || "");
+    }
+    setInitialized(true);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,8 +60,8 @@ export default function DocumentsPage() {
   }, [search, fileType, status, page]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (initialized) load();
+  }, [initialized, load]);
 
   async function handleReprocess(id: number) {
     setBusyId(id);
@@ -195,24 +210,28 @@ export default function DocumentsPage() {
                             <Eye className="h-4 w-4 text-slate-600" />
                           </Button>
                         </Link>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Reprocess"
-                          disabled={busyId === doc.id}
-                          onClick={() => handleReprocess(doc.id)}
-                        >
-                          <RefreshCw className={`h-4 w-4 text-slate-600 ${busyId === doc.id ? "animate-spin" : ""}`} />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Delete"
-                          disabled={busyId === doc.id}
-                          onClick={() => handleDelete(doc.id, doc.original_filename)}
-                        >
-                          <Trash2 className="h-4 w-4 text-red-500" />
-                        </Button>
+                        {canWrite && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Reprocess"
+                            disabled={busyId === doc.id}
+                            onClick={() => handleReprocess(doc.id)}
+                          >
+                            <RefreshCw className={`h-4 w-4 text-slate-600 ${busyId === doc.id ? "animate-spin" : ""}`} />
+                          </Button>
+                        )}
+                        {canDelete && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Delete"
+                            disabled={busyId === doc.id}
+                            onClick={() => handleDelete(doc.id, doc.original_filename)}
+                          >
+                            <Trash2 className="h-4 w-4 text-red-500" />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>

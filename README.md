@@ -61,9 +61,9 @@ ai-document-intelligence/
 Requires Docker Desktop / Docker Engine.
 
 ```bash
-# 1. Optional: configure an LLM provider in a root .env file (or leave unset for heuristic mode)
-#    LLM_PROVIDER=openai|gemini|anthropic
-#    LLM_API_KEY=your-api-key
+# 1. Create root .env from template and set strong SECRET_KEY and POSTGRES_PASSWORD
+cp .env.example .env
+# Optional: set LLM_PROVIDER=openai|gemini|anthropic and LLM_API_KEY in .env
 
 # 2. Build and start PostgreSQL (pgvector), Redis, FastAPI Backend, Celery Worker, and Next.js Frontend
 docker compose up --build
@@ -86,7 +86,8 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
 
-# Optional: seed an admin account (admin@docintel.ai / Admin1234!) and 6 real sample documents
+# Optional (DEV ONLY — never run in production): seed a dev admin + 6 real sample documents
+# Generates a random password unless SEED_ADMIN_PASSWORD is set in env.
 python ../scripts/seed_data.py
 
 # Start FastAPI server
@@ -101,7 +102,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 and sign in with `admin@docintel.ai` / `Admin1234!` (or register a new account — the first registered user is automatically assigned `admin`).
+Open http://localhost:3000 and register your first account (automatically assigned `admin`), or sign in with the dev-only credentials printed by `seed_data.py`.
 
 ---
 
@@ -130,7 +131,7 @@ See [backend/.env.example](backend/.env.example) and [frontend/.env.example](fro
 cd backend
 pytest -v
 ```
-**Latest Verified Result:** `32 passed, 0 failed` (covering digital PDF, scanned PDF OCR, multi-page PDF, PNG/JPG/TIFF OCR, multi-sheet Excel, CSV, corrupted/encrypted files, AI structured JSON extraction with retry & grounding, financial validation, duplicate detection, PDF-to-PDF & PDF-to-Excel verification, auth/RBAC, manual correction audit trails, search, and background job failure/retry).
+**Latest Verified Result:** `38 passed, 0 failed` (covering digital PDF, scanned PDF OCR, rotated & noisy scan OCR, multi-page & 1,000-page disk-streamed PDF, PNG/JPG/TIFF OCR, multi-sheet Excel, CSV, corrupted/encrypted files, OpenAI/Gemini/Anthropic HTTP adapters + 429/timeout retry + grounding, financial validation, duplicate detection, PDF-to-PDF & PDF-to-Excel verification, auth/RBAC, security headers & production secret guards, manual correction audit trails, search, and Celery eager task + job failure/retry).
 
 ### Run Accuracy & Performance Benchmark
 ```bash
@@ -140,7 +141,9 @@ python scripts/evaluate_accuracy.py
 - **Field Extraction Accuracy:** `98.08%` (`102 / 104` fields)
 - **Valid Document Success Rate:** `100.0%` (`10 / 10` valid documents)
 - **Corrupted / Encrypted Detection Rate:** `100.0%` (`2 / 2` rejected gracefully)
-- **Total Wall-Clock Processing Time:** `7,216 ms` (`601.3 ms` avg/document including 4 OCR documents)
+- **Latency (12 benchmark docs):** avg `596.2 ms`, median `23.5 ms`, P95 `1,702.0 ms`, OCR avg `1,733.8 ms`
+- **Large 1,000-Page PDF Disk Streaming:** `733 ms` (`1,364.3 pages/sec`)
+- **Cross-Verification Accuracy:** `100.0%` (`6 / 6` labeled scenarios)
 
 Full per-document breakdown and methodology: [docs/evaluation-report.md](docs/evaluation-report.md).
 
@@ -148,6 +151,7 @@ Full per-document breakdown and methodology: [docs/evaluation-report.md](docs/ev
 
 ## Documentation
 
+- [Production Readiness Audit Report](PRODUCTION_READINESS_REPORT.md)
 - [Architecture & Pipeline](docs/architecture.md)
 - [Database Schema & ER Diagram](docs/database-schema.md)
 - [REST API Reference](docs/api-documentation.md)
