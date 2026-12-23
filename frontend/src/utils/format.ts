@@ -15,14 +15,18 @@ export function formatMoney(amount: string | number | null | undefined, currency
   if (amount == null || amount === "") return "—";
   const num = Number(amount);
   if (Number.isNaN(num)) return String(amount);
+  const code = currency?.toUpperCase();
+  if (code === "BDT") {
+    return `৳${num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
   try {
-    if (currency && currency.length === 3) {
-      return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(num);
+    if (code && code.length === 3) {
+      return new Intl.NumberFormat("en-US", { style: "currency", currency: code }).format(num);
     }
   } catch {
     // fallback for uncommon codes
   }
-  return `${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ""}`;
+  return `${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${code ? ` ${code}` : ""}`;
 }
 
 export function formatDuration(ms: number | null | undefined): string {

@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     )
 
     # --- General ---
-    APP_NAME: str = "AI Document Intelligence"
+    APP_NAME: str = "NothiAI"
     ENVIRONMENT: Literal["development", "test", "production"] = "development"
     DEBUG: bool = False
     API_V1_PREFIX: str = "/api/v1"
@@ -102,6 +102,14 @@ class Settings(BaseSettings):
     DATE_MATCH_TOLERANCE_DAYS: int = 0
     NAME_MATCH_THRESHOLD: float = 90.0
     NAME_UNCERTAIN_THRESHOLD: float = 70.0
+
+    @field_validator("STORAGE_ROOT", mode="after")
+    @classmethod
+    def _resolve_storage_root(cls, v: Path) -> Path:  # noqa: N805
+        p = Path(v)
+        if not p.is_absolute():
+            p = (BACKEND_DIR / p).resolve()
+        return p
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

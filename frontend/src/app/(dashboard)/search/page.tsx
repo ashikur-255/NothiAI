@@ -80,7 +80,7 @@ export default function SearchPage() {
             <div className="relative min-w-[260px] flex-1">
               <SearchIcon className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <Input
-                placeholder="Search invoice #, supplier, customer, amount, or semantic concepts (e.g. 'hydraulic bearings')..."
+                placeholder="Search invoice #, supplier (e.g. Walton, Square, PRAN), or products (e.g. 'inverter AC')..."
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 className="pl-9"
@@ -156,7 +156,7 @@ export default function SearchPage() {
               }}
             />
             <Input
-              placeholder="Currency (USD)"
+              placeholder="Currency (BDT)"
               value={currency}
               onChange={(e) => {
                 setCurrency(e.target.value);

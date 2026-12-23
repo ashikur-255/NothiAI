@@ -3,8 +3,8 @@ import { AuthProvider } from "@/hooks/use-auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DocIntel AI — Enterprise Document Intelligence Platform",
-  description: "AI-Powered Document Processing, OCR, Financial Validation & Cross-Document Verification",
+  title: "NothiAI — Smart Document Intelligence Platform",
+  description: "Bangladeshi Enterprise AI Document Processing, OCR, Financial Validation & Cross-Document Verification",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
