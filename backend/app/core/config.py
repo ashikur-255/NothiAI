@@ -1,0 +1,140 @@
+"""Application configuration loaded from environment variables (.env supported)."""
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = BACKEND_DIR.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(str(PROJECT_ROOT / ".env"), str(BACKEND_DIR / ".env")),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- General ---
+    APP_NAME: str = "AI Document Intelligence"
+    ENVIRONMENT: Literal["development", "test", "production"] = "development"
+    DEBUG: bool = False
+    API_V1_PREFIX: str = "/api/v1"
+    LOG_LEVEL: str = "INFO"
+    LOG_JSON: bool = False
+
+    # --- Security ---
+    SECRET_KEY: str = Field(default="change-me-in-production-please-use-a-long-random-string")
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 8
+    ALLOW_REGISTRATION: bool = True
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    RATE_LIMIT_PER_MINUTE: int = 600
+    AUTH_RATE_LIMIT_PER_MINUTE: int = 20
+
+    # --- Database ---
+    # SQLite is supported for local development/tests; PostgreSQL + pgvector for production.
+    DATABASE_URL: str = f"sqlite:///{(BACKEND_DIR / 'dev.db').as_posix()}"
+    DB_ECHO: bool = False
+    AUTO_CREATE_TABLES: bool = True
+
+    # --- Storage ---
+    STORAGE_BACKEND: Literal["local"] = "local"
+    STORAGE_ROOT: Path = PROJECT_ROOT / "storage"
+    MAX_UPLOAD_SIZE_MB: int = 200
+    MAX_FILES_PER_UPLOAD: int = 50
+
+    # --- Background processing ---
+    # celery: Redis + Celery workers (production). thread: in-process thread pool (dev without Redis).
+    # sync: inline execution (tests only).
+    TASK_BACKEND: Literal["celery", "thread", "sync"] = "thread"
+    REDIS_URL: str = "redis://localhost:6379/0"
+    JOB_MAX_ATTEMPTS: int = 3
+    JOB_STALE_AFTER_SECONDS: int = 900
+    PAGE_BATCH_SIZE: int = 20
+    THREAD_WORKERS: int = 2
+
+    # --- Document processing ---
+    OCR_ENGINE: Literal["auto", "tesseract", "rapidocr", "none"] = "auto"
+    TESSERACT_CMD: str | None = None
+    OCR_LANGUAGE: str = "eng"
+    OCR_DPI: int = 220
+    MIN_TEXT_CHARS_PER_PAGE: int = 30
+    TABLE_EXTRACTION_MAX_PAGES: int = 60
+    MAX_PDF_PAGES: int = 2000
+    SPREADSHEET_MAX_TEXT_ROWS: int = 500
+    MAX_SEGMENT_CHARS: int = 24000
+
+    # --- AI extraction ---
+    LLM_PROVIDER: Literal["none", "openai", "gemini", "anthropic"] = "none"
+    LLM_MODEL: str | None = None
+    LLM_API_KEY: str | None = None
+    LLM_BASE_URL: str | None = None
+    LLM_TIMEOUT_SECONDS: float = 90.0
+    LLM_MAX_RETRIES: int = 2
+    LLM_TEMPERATURE: float = 0.0
+    EXTRACTION_PROMPT_VERSION: str = "invoice-extraction-v1"
+    HEURISTIC_FALLBACK: bool = True
+    LOW_CONFIDENCE_THRESHOLD: float = 0.6
+    AI_ASSISTED_MATCHING: bool = True
+
+    # --- Embeddings / semantic search ---
+    EMBEDDING_PROVIDER: Literal["local", "openai", "gemini"] = "local"
+    EMBEDDING_MODEL: str | None = None
+    EMBEDDING_API_KEY: str | None = None
+    EMBEDDING_DIM: int = 384
+    CHUNK_SIZE_CHARS: int = 1200
+    CHUNK_OVERLAP_CHARS: int = 150
+
+    # --- Financial validation ---
+    AMOUNT_TOLERANCE_ABS: float = 0.02
+    AMOUNT_TOLERANCE_PCT: float = 0.0005
+    MAX_TAX_RATE: float = 0.5
+    DUPLICATE_CHECK_ENABLED: bool = True
+    DATE_MATCH_TOLERANCE_DAYS: int = 0
+    NAME_MATCH_THRESHOLD: float = 90.0
+    NAME_UNCERTAIN_THRESHOLD: float = 70.0
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _split_origins(cls, v):  # noqa: N805
+        if isinstance(v, str) and not v.strip().startswith("["):
+            return [o.strip() for o in v.split(",") if o.strip()]
+        return v
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.DATABASE_URL.startswith("sqlite")
+
+    @property
+    def uploads_dir(self) -> Path:
+        return self.STORAGE_ROOT / "uploads"
+
+    @property
+    def processed_dir(self) -> Path:
+        return self.STORAGE_ROOT / "processed"
+
+    @property
+    def temporary_dir(self) -> Path:
+        return self.STORAGE_ROOT / "temporary"
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+    @property
+    def llm_enabled(self) -> bool:
+        return self.LLM_PROVIDER != "none" and bool(self.LLM_API_KEY)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()
