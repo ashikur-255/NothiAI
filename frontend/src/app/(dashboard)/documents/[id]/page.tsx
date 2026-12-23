@@ -77,7 +77,7 @@ export default function DocumentDetailPage() {
   const [copiedText, setCopiedText] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [reprocessing, setReprocessing] = useState(false);
-  const [exportingId, setExportingId] = useState<number | null>(null);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [editingInvoiceId, setEditingInvoiceId] = useState<number | null>(null);
   const [showOriginalMap, setShowOriginalMap] = useState<Record<number, boolean>>({});
   const [viewMode, setViewMode] = useState<"preview" | "text">("preview");
@@ -227,19 +227,21 @@ export default function DocumentDetailPage() {
     }
   }
 
-  async function handleExportCorrected(inv: InvoiceDetail, format: "json" | "csv") {
-    setExportingId(inv.id);
+  async function handleExportCorrected(inv: InvoiceDetail, format: "json" | "csv" | "pdf") {
+    const key = `${inv.id}:${format}`;
+    setExportingKey(key);
     try {
       const url = await apiFetchBlobUrl(`/invoices/${inv.id}/export?format=${format}`);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${(inv.invoice_number || `invoice_${inv.id}`).replace(/[^a-zA-Z0-9._-]/g, "_")}_corrected.${format}`;
+      const suffix = format === "pdf" ? "updated.pdf" : `corrected.${format}`;
+      a.download = `${(inv.invoice_number || `invoice_${inv.id}`).replace(/[^a-zA-Z0-9._-]/g, "_")}_${suffix}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Export failed");
     } finally {
-      setExportingId(null);
+      setExportingKey(null);
     }
   }
 
@@ -693,22 +695,22 @@ export default function DocumentDetailPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-8 text-xs"
+                          className="h-8 px-2.5 text-xs"
                           onClick={() => setShowOriginalMap((m) => ({ ...m, [inv.id]: !m[inv.id] }))}
                         >
-                          {showOriginal ? "Show Corrected" : "View Original OCR"}
+                          {showOriginal ? "Show Corrected" : "Original OCR"}
                         </Button>
                       )}
                       {!isEditing && (
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-8 text-xs"
-                          disabled={exportingId === inv.id}
+                          className="h-8 px-2.5 text-xs"
+                          disabled={exportingKey === `${inv.id}:json`}
                           onClick={() => handleExportCorrected(inv, "json")}
                           title="Export corrected structured invoice as JSON (original file remains unchanged)"
                         >
-                          <FileDown className="h-3.5 w-3.5" /> Export JSON
+                          <FileDown className="h-3.5 w-3.5" /> JSON
                         </Button>
                       )}
                       {perms.editInvoices ? (
@@ -719,8 +721,8 @@ export default function DocumentDetailPage() {
                           onClick={() => setEditingInvoiceId(isEditing ? null : inv.id)}
                           className={
                             isEditing
-                              ? "h-8 text-xs"
-                              : "h-8 bg-gradient-to-r from-blue-600 to-indigo-600 text-xs shadow-xs"
+                              ? "h-8 px-2.5 text-xs"
+                              : "h-8 bg-gradient-to-r from-blue-600 to-indigo-600 px-3 text-xs shadow-xs"
                           }
                         >
                           {isEditing ? (
@@ -735,7 +737,7 @@ export default function DocumentDetailPage() {
                         </Button>
                       ) : (
                         <Link href={`/invoices/${inv.id}`}>
-                          <Button size="sm" variant="outline" className="h-8 text-xs">
+                          <Button size="sm" variant="outline" className="h-8 px-2.5 text-xs">
                             <Eye className="h-3.5 w-3.5" /> Inspect
                           </Button>
                         </Link>
@@ -745,6 +747,18 @@ export default function DocumentDetailPage() {
                           <ArrowUpRight className="h-4 w-4 text-slate-500" />
                         </Button>
                       </Link>
+                      {!isEditing && isCorrected && (
+                        <Button
+                          size="sm"
+                          disabled={exportingKey === `${inv.id}:pdf`}
+                          onClick={() => handleExportCorrected(inv, "pdf")}
+                          title="Download updated invoice as PDF (original uploaded file remains untouched)"
+                          className="h-8 bg-gradient-to-r from-emerald-600 to-teal-600 px-3 text-xs text-white shadow-xs hover:from-emerald-500 hover:to-teal-500"
+                        >
+                          <FileDown className="h-3.5 w-3.5" />
+                          {exportingKey === `${inv.id}:pdf` ? "Generating..." : "Download PDF"}
+                        </Button>
+                      )}
                     </div>
                   </CardHeader>
 

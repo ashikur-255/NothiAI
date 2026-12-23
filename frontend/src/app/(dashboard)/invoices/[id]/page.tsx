@@ -84,14 +84,15 @@ export default function InvoiceDetailPage() {
     }
   }
 
-  async function handleExport(format: "json" | "csv") {
+  async function handleExport(format: "json" | "csv" | "pdf") {
     if (!invoice) return;
     setExporting(true);
     try {
       const url = await apiFetchBlobUrl(`/invoices/${invoice.id}/export?format=${format}`);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${(invoice.invoice_number || `invoice_${invoice.id}`).replace(/[^a-zA-Z0-9._-]/g, "_")}_corrected.${format}`;
+      const suffix = format === "pdf" ? "updated.pdf" : `corrected.${format}`;
+      a.download = `${(invoice.invoice_number || `invoice_${invoice.id}`).replace(/[^a-zA-Z0-9._-]/g, "_")}_${suffix}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
@@ -156,6 +157,16 @@ export default function InvoiceDetailPage() {
                 <FileText className="h-3.5 w-3.5" /> Split-Screen Source
               </Button>
             </Link>
+            {invoice.corrections.length > 0 && (
+              <Button
+                size="sm"
+                disabled={exporting}
+                onClick={() => handleExport("pdf")}
+                className="bg-emerald-600 text-white shadow-sm hover:bg-emerald-500"
+              >
+                <FileDown className="h-3.5 w-3.5" /> Download Updated PDF
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"

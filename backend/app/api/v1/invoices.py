@@ -28,6 +28,7 @@ from app.schemas.invoice import (
 )
 from app.services import invoice_service, validation_service
 from app.utils.financial_calc import evaluate_invoice_calculations
+from app.utils.invoice_pdf import render_corrected_invoice_pdf
 from app.utils.normalization import decimal_to_str
 from app.utils.storage import safe_filename
 
@@ -172,14 +173,26 @@ def get_invoice(invoice_id: int, _user: User = Depends(get_current_user), db: Se
 @router.get("/{invoice_id}/export")
 def export_corrected_invoice(
     invoice_id: int,
-    format: Literal["json", "csv"] = Query(default="json"),
+    format: Literal["json", "csv", "pdf"] = Query(default="json"),
     _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Explicitly export corrected structured invoice data (never modifies or replaces the original uploaded file)."""
+    """Explicitly export corrected structured invoice data (JSON, CSV, or printable PDF).
+    Never modifies or replaces the original uploaded file.
+    """
     inv, doc_name = invoice_service.get_invoice(db, invoice_id)
     detail = _to_detail(db, inv, doc_name)
     slug = safe_filename(inv.invoice_number or f"invoice_{inv.id}")
+    if format == "pdf":
+        pdf_bytes = render_corrected_invoice_pdf(detail)
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{slug}_updated.pdf"',
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
     if format == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -263,14 +276,26 @@ def revalidate_invoice(
 @router.get("/{invoice_id}/export")
 def export_corrected_invoice(
     invoice_id: int,
-    format: Literal["json", "csv"] = Query(default="json"),
+    format: Literal["json", "csv", "pdf"] = Query(default="json"),
     _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Explicitly export corrected structured invoice data (never modifies or replaces the original uploaded file)."""
+    """Explicitly export corrected structured invoice data (JSON, CSV, or printable PDF).
+    Never modifies or replaces the original uploaded file.
+    """
     inv, doc_name = invoice_service.get_invoice(db, invoice_id)
     detail = _to_detail(db, inv, doc_name)
     slug = safe_filename(inv.invoice_number or f"invoice_{inv.id}")
+    if format == "pdf":
+        pdf_bytes = render_corrected_invoice_pdf(detail)
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{slug}_updated.pdf"',
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
     if format == "csv":
         buf = io.StringIO()
         writer = csv.writer(buf)

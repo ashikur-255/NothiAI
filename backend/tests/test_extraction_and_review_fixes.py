@@ -271,4 +271,16 @@ def test_end_to_end_review_edit_override_duplicates_and_pdf_immutability(
 
     exp_csv = client.get(f"/api/v1/invoices/{inv_id}/export?format=csv", headers=auth_headers)
     assert exp_csv.status_code == 200 and b"NST-2026-204" in exp_csv.content
+
+    exp_pdf = client.get(f"/api/v1/invoices/{inv_id}/export?format=pdf", headers=auth_headers)
+    assert exp_pdf.status_code == 200
+    assert exp_pdf.headers.get("content-type") == "application/pdf"
+    assert exp_pdf.content.startswith(b"%PDF-")
+    import pymupdf
+    pdf_doc = pymupdf.open(stream=exp_pdf.content, filetype="pdf")
+    pdf_text = "\n".join(p.get_text("text") for p in pdf_doc)
+    pdf_doc.close()
+    assert "NST-2026-204" in pdf_text
+    assert "195.00" in pdf_text and "19.50" in pdf_text and "214.50" in pdf_text
+    assert "Wireless Keyboard" in pdf_text and "USB-C Hub" in pdf_text and "Laptop Stand" in pdf_text
     assert doc_png_id != doc_pdf_id
