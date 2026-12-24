@@ -8,7 +8,7 @@
 
 ## Recorded Walkthrough
 
-- **Live Demo Video (8–12 min)**: _Recording in progress — replace this line with your Loom / Google Drive / YouTube Unlisted link before final submission._
+- **Live Application Walkthrough Video**: [Watch NothiAI Full Walkthrough (Google Drive)](https://drive.google.com/file/d/1Utzurd9I9FGK3z9QUAupgzn6kBD1OrKV/view?usp=sharing)
 - **Presenter Script**: [docs/walkthrough-script.md](docs/walkthrough-script.md)
 
 ---

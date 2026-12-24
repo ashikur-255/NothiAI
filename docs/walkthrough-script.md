@@ -1,5 +1,6 @@
 # NothiAI — 8 to 12 Minute Live Walkthrough Recording Script
 
+**Recorded Video**: [Watch NothiAI Full Walkthrough (Google Drive)](https://drive.google.com/file/d/1Utzurd9I9FGK3z9QUAupgzn6kBD1OrKV/view?usp=sharing)  
 **Target Duration**: ~10 minutes (fits cleanly within the 8–12 minute window)  
 **Pre-Recording Checklist**:
 1. Confirm backend is running (`http://127.0.0.1:8000/health` → `{"status":"ok","service":"NothiAI"}`).
