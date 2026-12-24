@@ -1,6 +1,15 @@
 # NothiAI — Smarter Documents. Faster Decisions.
 
-**NothiAI** is a full-stack enterprise AI-Powered Document Intelligence platform built for Bangladeshi and international financial workflows. It ingests multi-format business documents (**digital PDFs / Mushak-6.3 VAT invoices, scanned PDFs, JPG, PNG, TIFF, XLSX, XLS, and CSV**), extracts structured invoice and line-item data via OCR and AI with strict anti-hallucination grounding, validates financial arithmetic deterministically using `Decimal`, performs **PDF-to-PDF** and **PDF-to-Excel** cross-document reconciliation, supports split-screen **Review & Edit** with live recalculation and branded **Updated Invoice PDF / JSON / CSV export**, and powers unified **keyword + semantic search** over PostgreSQL.
+[![NothiAI CI/CD & Docker Pipeline](https://github.com/ashikur-255/NothiAI/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/ashikur-255/NothiAI/actions)
+
+**NothiAI** is a full-stack enterprise AI-Powered Document Intelligence platform built for Bangladeshi and international financial workflows. It ingests multi-format business documents (**digital PDFs / Mushak-6.3 VAT invoices, scanned PDFs, JPG, PNG, TIFF, XLSX, XLS, and CSV**), extracts structured invoice and line-item data via OCR and AI with strict anti-hallucination grounding, validates financial arithmetic deterministically using `Decimal`, performs multi-format cross-document reconciliation (**PDF-to-PDF**, **PDF-to-Excel**, **PDF-to-CSV**, **Excel-to-Excel**, **CSV-to-Excel**, **Excel-to-CSV**, **CSV-to-CSV**), supports split-screen **Review & Edit** with live recalculation and branded **Updated Invoice PDF / JSON / CSV export**, and powers unified **keyword + semantic search** over PostgreSQL + `pgvector`.
+
+![NothiAI Executive Dashboard](docs/acceptance-screenshots/01_dashboard.png)
+
+## Recorded Walkthrough
+
+- **Live Demo Video (8–12 min)**: _Recording in progress — replace this line with your Loom / Google Drive / YouTube Unlisted link before final submission._
+- **Presenter Script**: [docs/walkthrough-script.md](docs/walkthrough-script.md)
 
 ---
 
@@ -31,9 +40,12 @@
 
 | Verification Area | Command / Tool | Measured Result |
 |---|---|---|
-| **Backend Automated Tests** | `pytest -q` | **42 passed, 0 failed** |
+| **Backend Automated Tests (Windows & Linux Docker)** | `pytest -v` | **48 passed, 0 failed** |
 | **Browser E2E Acceptance (All 8 Formats)** | `scripts/browser_acceptance_test.py` (Playwright + Edge) | **11 / 11 scenarios PASS (0 page errors)** |
+| **Cross-Document Verification Browser Suite** | Playwright + PostgreSQL 19 (`docs/CROSS_VERIFICATION_AUDIT_REPORT.md`) | **5 / 5 live scenarios PASS** |
 | **Frontend Typecheck & Production Build** | `npm run typecheck` & `npm run build` | **Passed (0 errors, 15/15 routes)** |
+| **Docker Compose Full Stack (`pgvector` + Redis + Celery)** | `docker compose up -d --build` | **5 / 5 containers Up (healthy)** |
+| **GitHub Actions CI/CD & GHCR Publish** | `.github/workflows/ci-cd.yml` | **3 / 3 jobs PASS** ([Actions](https://github.com/ashikur-255/NothiAI/actions)) |
 | **Field Extraction Accuracy (Heuristic + RapidOCR)** | `scripts/evaluate_accuracy.py` | **98.08% (102 / 104 fields)** |
 | **Valid Document Success Rate** | `scripts/evaluate_accuracy.py` | **100.0% (10 / 10 valid docs)** |
 | **Latency (Avg / Median / P95)** | `scripts/evaluate_accuracy.py` | **614.4 ms / 31.0 ms / 1,718.0 ms** |
@@ -104,12 +116,23 @@ python scripts/seed_data.py
 
 > **Security Warning**: Any seeded development credentials created by `scripts/seed_data.py` are strictly for local development and evaluation. **Never** reuse development credentials or default `SECRET_KEY` values in production. Production startup enforces `ENVIRONMENT=production` guards that refuse weak secrets or wildcard `CORS_ORIGINS`.
 
-### 5. Docker Compose (Production Blueprint)
+### 5. Docker Compose & CI/CD (Verified Production Stack)
+
+Copy `.env.example` to `.env`, set a strong `SECRET_KEY` and `POSTGRES_PASSWORD`, then launch all 5 services:
 
 ```bash
-docker compose up --build
+cp .env.example .env
+docker compose up -d --build
 ```
-*(Starts PostgreSQL + `pgvector`, Redis, FastAPI API, Celery worker, and Next.js standalone frontend. Note: Docker runtime startup requires a running Docker daemon and was not executed on this Windows host where Docker Desktop was inactive.)*
+
+Verified healthy services (`docker compose ps`):
+- `nothiai-postgres` (`pgvector/pgvector:pg16`)
+- `nothiai-redis` (`redis:7-alpine`)
+- `nothiai-backend` (FastAPI + Alembic auto-migration + Tesseract/RapidOCR)
+- `nothiai-worker` (Celery background worker connected to Redis)
+- `nothiai-frontend` (Next.js standalone production server)
+
+Container images are also built, smoke-tested, and published automatically to GitHub Container Registry (`ghcr.io/ashikur-255/nothiai-backend` and `ghcr.io/ashikur-255/nothiai-frontend`) via [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml).
 
 ---
 
@@ -122,6 +145,7 @@ docker compose up --build
 | [docs/api-documentation.md](docs/api-documentation.md) | Complete REST API reference, 4-role RBAC matrix, and `curl` examples |
 | [docs/evaluation-report.md](docs/evaluation-report.md) | Measured accuracy, latency, OCR, 1,000-page PDF, and verification benchmarks |
 | [docs/browser-acceptance-report.md](docs/browser-acceptance-report.md) | Playwright E2E acceptance test results across all 8 file formats + screenshots |
+| [docs/CROSS_VERIFICATION_AUDIT_REPORT.md](docs/CROSS_VERIFICATION_AUDIT_REPORT.md) | Multi-format cross-document verification audit, fixes & live PostgreSQL 19 proofs |
 | [docs/final-submission-audit.md](docs/final-submission-audit.md) | PASS / PARTIAL / FAIL compliance audit against all 7 tasks & 9 deliverables |
 | [docs/walkthrough-script.md](docs/walkthrough-script.md) | Ready-to-record 8–12 minute live application walkthrough script |
 | [AI_DISCLOSURE.md](AI_DISCLOSURE.md) | AI prompts, provider configuration, anti-hallucination controls, and disclosure |

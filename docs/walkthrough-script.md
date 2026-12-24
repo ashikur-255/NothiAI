@@ -17,11 +17,11 @@
   - Click the **Create Account** tab briefly to point out that all new self-registered accounts default strictly to **Viewer (read-only)** for zero-trust security, and only an Admin can elevate roles.
   - Switch back to **Sign In** and log in with your Admin account.
 
-## Segment 2 — Operations Dashboard & Live PostgreSQL Telemetry (`01:30 – 02:30`)
+## Segment 2 — Executive Dashboard & Live PostgreSQL Telemetry (`01:30 – 02:30`)
 
 - **Screen**: `http://localhost:3000/dashboard`
 - **Talking Points**:
-  - Highlight that all 8 KPI cards, the 14-day stacked processing chart, open validation breakdown, recent uploads, worker jobs, and recent verifications are powered 100% by live PostgreSQL 19 data — zero hardcoded mock stats.
+  - Highlight the pinned NothiAI navigation bar, executive command header with live telemetry (Completion Rate, Measured Accuracy, Median/P95 Speed, Processed Volume), 4 primary KPI cards + 4 operational pills, **By Format / 14-Day Trend** interactive toggle, **Financial Validation Health** donut chart, **Financial Volume by Currency (`BDT`/`USD`)**, **Top Suppliers**, and live feeds — all 100% live PostgreSQL data.
   - Point out the top-right **Admin** role badge and **Auto-Refresh** toggle.
 
 ## Segment 3 — Multi-Format Document Upload & Security Validation (`02:30 – 03:45`)
@@ -70,11 +70,12 @@
   - Run a **Keyword** search for `NST-2026-204`, then switch to **Semantic** search for `wireless keyboard laptop stand usb hub` to show ranked semantic hits.
   - Briefly open **Processing Jobs** to show job progress bars, attempts, and one-click safe retry.
 
-## Segment 8 — Analytics, RBAC Governance & Closing (`09:20 – 10:30`)
+## Segment 8 — Analytics, RBAC Governance, Docker & CI/CD Closing (`09:20 – 10:30`)
 
-- **Screen**: Navigate to **Analytics & Reports** (`/analytics`), then **Settings** (`/settings`)
+- **Screen**: Navigate to **Analytics & Reports** (`/analytics`), **Settings** (`/settings`), Swagger (`http://localhost:8000/docs`), Docker Desktop, and GitHub Actions (`https://github.com/ashikur-255/NothiAI/actions`)
 - **Action**:
   - Show real measured metrics (success rate, latency, financial volume by currency, top suppliers, validation health, review funnel).
   - On **Settings**, scroll through **User & Role Management (Admin CRUD)**, the **Role-Wise Access Control Matrix**, and the immutable **Security & Audit Trail**.
+  - Briefly flash the 5 healthy containers in Docker Desktop and the 3 green jobs in GitHub Actions CI/CD.
 - **Closing Talking Points**:
-  - Summarize verified results: **42/42 Pytest tests**, **11/11 Playwright browser E2E scenarios** across all 8 file formats, **98.08%** measured field extraction accuracy on `rules-v1` + `RapidOCR`, **656 ms** 1,000-page PDF streaming, and transparent AI/environment disclosures in `docs/final-submission-audit.md` and `AI_DISCLOSURE.md`.
+  - Summarize verified results: **48/48 Pytest tests** (Windows & Linux Docker), **11/11 + 5/5 Playwright browser E2E scenarios** across all 8 file formats, **5/5 healthy Docker Compose containers** (`pgvector` + Redis + Celery), **3/3 GitHub Actions CI/CD jobs green**, **98.08%** measured field extraction accuracy on `rules-v1` + `RapidOCR`, **656 ms** 1,000-page PDF streaming, and transparent AI/environment disclosures in `docs/final-submission-audit.md` and `AI_DISCLOSURE.md`.
